@@ -316,3 +316,53 @@ class ProjectContext(BaseContext):
 
     def add_infrastructure(self, infra: InfrastructureContext) -> None:
         self.infrastructure.append(infra)
+
+# =========================
+# Source models
+# =========================
+
+@dataclass
+class SourceFile:
+    path: str
+    content: str
+
+
+@dataclass
+class ExtractionSource:
+    project_name: str
+    description: str = ""
+    user_input: str = ""
+    files: list[SourceFile] = field(default_factory=list)
+
+
+# =========================
+# Lightweight extracted notes
+# =========================
+
+@dataclass
+class FileNote:
+    path: str
+    extension: str
+    top_level_dir: str
+    filename: str
+    imports: list[str] = field(default_factory=list)
+    functions: list[str] = field(default_factory=list)
+    classes: list[str] = field(default_factory=list)
+    definitions: list[str] = field(default_factory=list)
+    config_markers: list[str] = field(default_factory=list)
+    tech_markers: list[str] = field(default_factory=list)
+    summary: str = ""
+
+
+@dataclass
+class ProjectNotes:
+    project_name: str
+    file_notes: list[FileNote] = field(default_factory=list)
+
+    def top_level_dirs(self) -> list[str]:
+        return sorted({note.top_level_dir for note in self.file_notes if note.top_level_dir})
+
+    def files_for_top_level_dir(self, top_level_dir: str) -> list[FileNote]:
+        target = top_level_dir.lower()
+        return [note for note in self.file_notes if note.top_level_dir.lower() == target]
+
