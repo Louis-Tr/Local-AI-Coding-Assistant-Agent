@@ -1,10 +1,86 @@
 from __future__ import annotations
 
-from typing import Any
+from abc import ABC, abstractmethod
+from typing import Protocol, Any
 
+from app.LLM.data_class import LLMRequest, LLMResponse, LLMUsage
 from openai import OpenAI
 
-from app.llm.base import BaseLLMProvider, LLMRequest, LLMResponse, LLMUsage
+
+class LLMProvider(Protocol):
+    """
+    Structural interface for any concrete LLM provider.
+
+    Any object with:
+    - provider_name: str
+    - generate(request: LLMRequest) -> LLMResponse
+
+    can be used as a provider.
+    """
+
+    provider_name: str
+
+    def generate(self, request: LLMRequest) -> LLMResponse:
+        """
+        Execute a normalized LLM request and return a normalized response.
+        """
+        ...
+
+
+class BaseLLMProvider(ABC):
+    """
+    Optional abstract base class for explicit provider inheritance.
+
+    Use this when you want all real providers to inherit from a shared base.
+    """
+
+    provider_name: str
+
+    @abstractmethod
+    def generate(self, request: LLMRequest) -> LLMResponse:
+        """
+        Execute a normalized LLM request and return a normalized response.
+        """
+        raise NotImplementedError
+
+
+class MockLLMProvider(BaseLLMProvider):
+    """
+    Deterministic fake provider for tests and local development.
+
+    This provider never calls a real API. It always returns the same
+    response content.
+    """
+
+    provider_name = "mock"
+
+    def __init__(
+        self,
+        response_text: str,
+        *,
+        model_name: str = "mock-model",
+    ) -> None:
+        """
+        Args:
+            response_text:
+                The fixed text content to return for every request.
+            model_name:
+                The model name reported in the returned LLMResponse.
+        """
+        self.response_text = response_text
+        self.model_name = model_name
+
+    def generate(self, request: LLMRequest) -> LLMResponse:
+        """
+        Return a deterministic normalized response.
+        """
+        return LLMResponse(
+            content=self.response_text,
+            model=request.model or self.model_name,
+            provider=self.provider_name,
+            usage=LLMUsage(input_tokens=0, output_tokens=0, total_tokens=0),
+            raw={"request": request},
+        )
 
 
 class OpenAIProvider(BaseLLMProvider):
@@ -47,12 +123,16 @@ class OpenAIProvider(BaseLLMProvider):
         model = request.model or self.default_model
         input_messages = self._to_openai_input(request)
 
-        response = self.client.responses.create(
-            model=model,
-            input=input_messages,
-            temperature=request.temperature,
-            max_output_tokens=request.max_tokens,
-        )
+        kwargs = {
+            "model": model,
+            "input": input_messages,
+            "max_output_tokens": request.max_tokens,
+        }
+
+        if request.temperature is not None and not model.startswith("gpt-5"):
+            kwargs["temperature"] = request.temperature
+
+        response = self.client.responses.create(**kwargs)
 
         content = self._extract_text(response)
         usage = self._extract_usage(response)
