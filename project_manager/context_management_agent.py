@@ -1,6 +1,7 @@
 # app/project_manager/context_management_agent.py
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -8,6 +9,8 @@ from typing import Any, Optional
 from LLM.client import LLMClient
 from common import Agent, AgentStatus, DepartmentType
 from indexing_engine import IndexEngine
+
+logger = logging.getLogger(__name__)
 
 
 class ContextManagementAgentStatus(str, Enum):
@@ -96,24 +99,35 @@ class ContextManagementAgent(Agent):
         self.active_query = None
 
     def gather_context(self, task_id: str, query: str) -> dict[str, Any] | None:
+        logger.info(
+            "ContextManagementAgent(%s) gather_context task_id=%s query=%r",
+            self.id,
+            task_id,
+            query,
+        )
         self.set_active_task(task_id)
         self.set_query(query)
 
         if self.index_engine is None:
+            logger.warning("ContextManagementAgent(%s) missing index_engine", self.id)
             return None
 
         if not self.index_built:
             self.start_index_build()
+            logger.info("ContextManagementAgent(%s) building indexes", self.id)
             self.index_engine.build_indexes()
             self.mark_index_built()
 
         self.start_retrieval()
+        logger.info("ContextManagementAgent(%s) retrieving context", self.id)
         retrieval = self.index_engine.retrieve(query)
 
         self.start_assembly()
+        logger.info("ContextManagementAgent(%s) assembling context", self.id)
         assembly = self.index_engine.assemble(query)
 
         self.reset()
+        logger.info("ContextManagementAgent(%s) completed gather_context", self.id)
         return {
             "query": query,
             "retrieval": retrieval,

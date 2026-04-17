@@ -1,6 +1,7 @@
 # app/project_manager/task_decomposition_agent.py
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -8,6 +9,8 @@ from typing import Any, Optional
 from LLM.client import LLMClient
 from LLM.data_class import LLMTask
 from common import Agent, AgentStatus, DepartmentType
+
+logger = logging.getLogger(__name__)
 
 
 class TaskDecompositionAgentStatus(str, Enum):
@@ -87,7 +90,14 @@ class TaskDecompositionAgent(Agent):
         self.active_user_request = None
 
     def decompose(self, request: str, scope_size: str) -> dict[str, Any] | None:
+        logger.info(
+            "TaskDecompositionAgent(%s) decompose scope_size=%s request=%r",
+            self.id,
+            scope_size,
+            request,
+        )
         if self.llm_client is None:
+            logger.warning("TaskDecompositionAgent(%s) missing llm_client", self.id)
             return None
 
         task = LLMTask(
@@ -113,4 +123,5 @@ class TaskDecompositionAgent(Agent):
             metadata={"expect_json": True},
         )
         result = self.llm_client.run_task(task)
+        logger.info("TaskDecompositionAgent(%s) decomposition finished", self.id)
         return result.parsed_json

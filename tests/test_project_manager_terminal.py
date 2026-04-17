@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from project_manager.task_decomposition_agent import TaskScopeSize
 
 CONFIG_PATH = ROOT_DIR / "config.json"
 TEST_PROJECT_PATH = ROOT_DIR / "simple_project"
+logger = logging.getLogger(__name__)
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -62,6 +64,7 @@ def print_json_block(title: str, value: Any) -> None:
 
 def bootstrap_index_engine() -> IndexEngine:
     config = EngineConfigLoader().load(str(TEST_PROJECT_PATH))
+    logger.info("Loaded EngineConfig repo_root=%s", config.repo_root_path)
     return IndexEngine(config)
 
 
@@ -87,6 +90,10 @@ def smoke_test_index_engine(index_engine: IndexEngine) -> None:
 
 
 def main() -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
+    )
     load_dotenv()
 
     if not TEST_PROJECT_PATH.exists():
@@ -107,6 +114,7 @@ def main() -> int:
         api_key=api_key,
         default_model="gpt-5.2-mini",
     )
+    logger.info("OpenAI provider initialized with model=gpt-5.2-mini")
 
     index_engine = bootstrap_index_engine()
 
@@ -123,6 +131,7 @@ def main() -> int:
         return 1
 
     manager = manager_agents[0]
+    logger.info("Selected manager agent id=%s", manager.id)
     scope_size = TaskScopeSize.MEDIUM
 
     print_header()

@@ -20,3 +20,18 @@ expected structure.
 ```bash
 pytest -q
 ```
+
+## Mock UI for Project Manager + Index Engine
+
+You can run a local terminal-based mock UI (no API key required) to validate
+the connection between `project_manager` agents and `indexing_engine`:
+
+```bash
+python app/mock_ui.py
+```
+
+Available commands:
+
+- `/scope small|medium|large` to change decomposition scope.
+- `/reindex` to force `IndexEngine.build_indexes()`.
+- `/quit` to exit.

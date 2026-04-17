@@ -1,6 +1,7 @@
 # app/project_manager/task_management_agent.py
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -8,6 +9,8 @@ from typing import Any, Optional
 from LLM.client import LLMClient
 from LLM.data_class import LLMTask
 from common import Agent, AgentStatus, DepartmentType
+
+logger = logging.getLogger(__name__)
 
 
 class TaskManagementAgentStatus(str, Enum):
@@ -105,6 +108,12 @@ class TaskManagementAgent(Agent):
             task_id: str,
             target_department: str | None,
     ) -> dict[str, Any] | None:
+        logger.info(
+            "TaskManagementAgent(%s) assign_task task_id=%s target_department=%s",
+            self.id,
+            task_id,
+            target_department,
+        )
         self.set_active_task(task_id)
         self.start_availability_check()
 
@@ -134,7 +143,15 @@ class TaskManagementAgent(Agent):
                 )
             )
             result = llm_result.parsed_json
+            logger.info(
+                "TaskManagementAgent(%s) assignment LLM response parsed=%s",
+                self.id,
+                bool(result),
+            )
+        else:
+            logger.warning("TaskManagementAgent(%s) missing llm_client", self.id)
 
         self.mark_task_assigned(task_id)
         self.start_monitoring()
+        logger.info("TaskManagementAgent(%s) assignment flow complete", self.id)
         return result
