@@ -1,0 +1,720 @@
+Here is the **concise execution summary** for the **index construction layer**.
+
+# Goal
+
+Turn extracted structure into **searchable indexes**.
+
+It should build:
+
+* lexical index for exact match
+* vector index for semantic match
+* graph index for relationships
+* summary index for compressed repo understanding
+* metadata store for fast filtering / lookup
+
+It should **not**:
+
+* answer user queries directly
+* do final retrieval ranking
+* assemble final agent context
+
+---
+
+# Folder structure
+
+```text
+src/
+  indexing/
+    __init__.py
+    models.py
+    interfaces.py
+    indexing_service.py
+    index_manifest.py
+
+    lexical/
+      __init__.py
+      lexical_document_builder.py
+      bm25_index.py
+
+    vector/
+      __init__.py
+      embedding_provider.py
+      vector_document_builder.py
+      vector_index.py
+
+    graph/
+      __init__.py
+      graph_builder.py
+      graph_store.py
+
+    summary/
+      __init__.py
+      summary_document_builder.py
+      summary_index.py
+
+    metadata/
+      __init__.py
+      metadata_store.py
+
+    builders/
+      __init__.py
+      index_input_builder.py
+
+    persistence/
+      __init__.py
+      index_serializer.py
+      index_loader.py
+
+    utils/
+      __init__.py
+      tokenization.py
+      hashing.py
+```
+
+---
+
+# Overall flow
+
+```text
+IndexingService
+  -> IndexInputBuilder.build()
+  -> LexicalDocumentBuilder.build()
+  -> BM25Index.index()
+  -> VectorDocumentBuilder.build()
+  -> EmbeddingProvider.embed()
+  -> VectorIndex.index()
+  -> GraphBuilder.build()
+  -> GraphStore.save()
+  -> SummaryDocumentBuilder.build()
+  -> SummaryIndex.index()
+  -> MetadataStore.save()
+  -> IndexManifest.write()
+  -> return IndexBuildResult
+```
+
+---
+
+# Main design
+
+You are building **5 storages** in this layer:
+
+1. **Lexical index**
+   exact keyword / symbol / file / identifier search
+
+2. **Vector index**
+   semantic similarity search over chunks
+
+3. **Graph store**
+   symbol/file relationships
+
+4. **Summary index**
+   file/module/service summary records
+
+5. **Metadata store**
+   structured filters and lookup tables
+
+---
+
+# File-by-file architecture
+
+## `models.py`
+
+**Purpose:** define all indexing records.
+
+### Main content
+
+* `LexicalDocument`
+* `VectorDocument`
+* `SummaryDocument`
+* `GraphNode`
+* `GraphEdge`
+* `MetadataRecord`
+* `IndexBuildResult`
+* `IndexStats`
+
+### Responsibility
+
+* hold all normalized indexable units
+* hold graph nodes/edges
+* hold final build result and counts
+
+### Main fields
+
+```python
+LexicalDocument:
+  id
+  file_path
+  symbol_id
+  title
+  body
+  tokens
+  fields
+
+VectorDocument:
+  id
+  file_path
+  symbol_id
+  text
+  embedding
+  metadata
+
+SummaryDocument:
+  id
+  file_path
+  scope
+  text
+
+GraphNode:
+  id
+  kind
+  name
+  file_path
+  metadata
+
+GraphEdge:
+  source
+  target
+  kind
+  weight
+
+MetadataRecord:
+  id
+  file_path
+  language
+  symbol_kind
+  tags
+
+IndexStats:
+  lexical_count
+  vector_count
+  summary_count
+  graph_node_count
+  graph_edge_count
+
+IndexBuildResult:
+  manifest_path
+  stats
+```
+
+---
+
+## `interfaces.py`
+
+**Purpose:** define contracts only.
+
+### Main content
+
+Protocols:
+
+* `LexicalIndexProtocol`
+* `VectorIndexProtocol`
+* `GraphStoreProtocol`
+* `SummaryIndexProtocol`
+* `MetadataStoreProtocol`
+* `EmbeddingProviderProtocol`
+* `IndexSerializerProtocol`
+* `IndexLoaderProtocol`
+
+### Responsibility
+
+keep all index backends swappable
+
+---
+
+## `index_manifest.py`
+
+**Purpose:** store build metadata for all indexes.
+
+### Main class
+
+* `IndexManifest`
+
+### Main methods
+
+* `build(...)`
+* `save(path)`
+* `load(path)`
+
+### Responsibility
+
+track:
+
+* build timestamp
+* repo id
+* schema version
+* extractor version
+* embedding model name
+* counts
+* storage paths
+
+This is the central descriptor for loading indexes later.
+
+---
+
+# builders
+
+## `builders/index_input_builder.py`
+
+**Purpose:** convert extraction output into normalized indexing input.
+
+### Main class
+
+* `IndexInputBuilder`
+
+### Main methods
+
+* `build(extraction_result)`
+* `_build_symbol_inputs(...)`
+* `_build_chunk_inputs(...)`
+* `_build_summary_inputs(...)`
+* `_build_graph_inputs(...)`
+
+### Responsibility
+
+transform raw extraction output into clean indexable records
+
+This is the **bridge** from extraction layer to indexing layer.
+
+---
+
+# lexical
+
+## `lexical/lexical_document_builder.py`
+
+**Purpose:** create exact-match documents.
+
+### Main class
+
+* `LexicalDocumentBuilder`
+
+### Main methods
+
+* `build(file_structures) -> list[LexicalDocument]`
+* `_build_symbol_doc(...)`
+* `_build_chunk_doc(...)`
+* `_tokenize_fields(...)`
+
+### Responsibility
+
+prepare BM25/inverted-index docs from:
+
+* symbol names
+* signatures
+* imports
+* file paths
+* chunk text
+* doc text
+
+### Important indexed fields
+
+* symbol_name
+* file_name
+* path
+* language
+* identifiers
+* signature
+* text
+
+---
+
+## `lexical/bm25_index.py`
+
+**Purpose:** actual lexical search backend.
+
+### Main class
+
+* `BM25Index`
+
+### Main methods
+
+* `index(documents)`
+* `save(path)`
+* `load(path)`
+* `search(query, limit)`
+
+### Responsibility
+
+store and query exact-text search documents
+
+For V1 you can keep it simple:
+
+* Whoosh, rank-bm25, Tantivy wrapper, or custom inverted index
+
+---
+
+# vector
+
+## `vector/embedding_provider.py`
+
+**Purpose:** create embeddings for semantic search.
+
+### Main class
+
+* `EmbeddingProvider`
+
+### Main methods
+
+* `embed(texts) -> list[list[float]]`
+* `model_name() -> str`
+
+### Responsibility
+
+hide model details from the rest of indexing layer
+
+### V1 rule
+
+This should support:
+
+* local embedding model
+* batch embedding
+* deterministic metadata output
+
+---
+
+## `vector/vector_document_builder.py`
+
+**Purpose:** create semantic documents to embed.
+
+### Main class
+
+* `VectorDocumentBuilder`
+
+### Main methods
+
+* `build(file_structures) -> list[VectorDocument]`
+* `_build_symbol_vector_doc(...)`
+* `_build_chunk_vector_doc(...)`
+
+### Responsibility
+
+prepare semantically meaningful text units for embedding
+
+Use:
+
+* symbol chunks
+* subblocks
+* file summary seed chunks
+
+Do **not** embed raw whole files by default.
+
+---
+
+## `vector/vector_index.py`
+
+**Purpose:** vector similarity backend.
+
+### Main class
+
+* `VectorIndex`
+
+### Main methods
+
+* `index(documents)`
+* `save(path)`
+* `load(path)`
+* `search(query_embedding, limit)`
+
+### Responsibility
+
+store vector docs + embeddings and return nearest neighbors
+
+For V1:
+
+* FAISS / HNSW / local numpy baseline
+
+---
+
+# graph
+
+## `graph/graph_builder.py`
+
+**Purpose:** build graph nodes and edges from extracted relations.
+
+### Main class
+
+* `GraphBuilder`
+
+### Main methods
+
+* `build(file_structures) -> tuple[list[GraphNode], list[GraphEdge]]`
+* `_build_file_nodes(...)`
+* `_build_symbol_nodes(...)`
+* `_build_import_edges(...)`
+* `_build_call_edges(...)`
+* `_build_inheritance_edges(...)`
+
+### Responsibility
+
+convert extraction structure into graph-ready form
+
+### Node types
+
+* file
+* symbol
+
+### Edge types
+
+* defines
+* imports
+* calls
+* extends
+* contains
+
+---
+
+## `graph/graph_store.py`
+
+**Purpose:** persist and query graph structure.
+
+### Main class
+
+* `GraphStore`
+
+### Main methods
+
+* `save(nodes, edges, path)`
+* `load(path)`
+* `neighbors(node_id, depth=1)`
+* `edges_by_type(kind)`
+
+### Responsibility
+
+graph persistence + basic traversal API for retrieval layer
+
+For V1, simple JSON or SQLite is enough.
+
+---
+
+# summary
+
+## `summary/summary_document_builder.py`
+
+**Purpose:** create compressed high-level documents.
+
+### Main class
+
+* `SummaryDocumentBuilder`
+
+### Main methods
+
+* `build(file_structures) -> list[SummaryDocument]`
+* `_build_file_summary(...)`
+* `_build_module_summary(...)`
+
+### Responsibility
+
+produce compact searchable summaries from existing deterministic structure
+
+### V1 note
+
+Do **not** use LLM summarization here yet.
+Use deterministic summary text from:
+
+* file path
+* symbols
+* imports count
+* class/function list
+
+---
+
+## `summary/summary_index.py`
+
+**Purpose:** index summary docs for fast overview retrieval.
+
+### Main class
+
+* `SummaryIndex`
+
+### Main methods
+
+* `index(documents)`
+* `save(path)`
+* `load(path)`
+* `search(query, limit)`
+
+### Responsibility
+
+support fast repo/module overview retrieval
+
+---
+
+# metadata
+
+## `metadata/metadata_store.py`
+
+**Purpose:** structured lookup/filter storage.
+
+### Main class
+
+* `MetadataStore`
+
+### Main methods
+
+* `save(records)`
+* `load()`
+* `filter_by_language(language)`
+* `filter_by_symbol_kind(kind)`
+* `get_by_file_path(path)`
+* `get_by_symbol_id(symbol_id)`
+
+### Responsibility
+
+support fast filtering without hitting full-text/vector indexes
+
+Examples:
+
+* only Python files
+* only class symbols
+* only changed files
+* all docs under a folder
+
+---
+
+# persistence
+
+## `persistence/index_serializer.py`
+
+**Purpose:** write indexes to disk.
+
+### Main class
+
+* `IndexSerializer`
+
+### Main methods
+
+* `save_lexical(index, path)`
+* `save_vector(index, path)`
+* `save_graph(store, path)`
+* `save_summary(index, path)`
+* `save_metadata(store, path)`
+
+### Responsibility
+
+standardize serialization paths and format
+
+---
+
+## `persistence/index_loader.py`
+
+**Purpose:** load indexes from disk.
+
+### Main class
+
+* `IndexLoader`
+
+### Main methods
+
+* `load_lexical(path)`
+* `load_vector(path)`
+* `load_graph(path)`
+* `load_summary(path)`
+* `load_metadata(path)`
+
+### Responsibility
+
+central load API for retrieval layer
+
+---
+
+# service
+
+## `indexing_service.py`
+
+**Purpose:** single public entrypoint for index construction.
+
+### Main class
+
+* `IndexingService`
+
+### Main methods
+
+* `build(extraction_result) -> IndexBuildResult`
+* `_build_lexical(...)`
+* `_build_vector(...)`
+* `_build_graph(...)`
+* `_build_summary(...)`
+* `_build_metadata(...)`
+
+### Responsibility
+
+orchestrate full index build pipeline
+
+### Internal flow
+
+```python
+def build(self, extraction_result):
+    index_input = self._index_input_builder.build(extraction_result)
+
+    lexical_docs = self._lexical_doc_builder.build(index_input.files)
+    self._lexical_index.index(lexical_docs)
+
+    vector_docs = self._vector_doc_builder.build(index_input.files)
+    embeddings = self._embedding_provider.embed([d.text for d in vector_docs])
+    vector_docs = attach_embeddings(vector_docs, embeddings)
+    self._vector_index.index(vector_docs)
+
+    nodes, edges = self._graph_builder.build(index_input.files)
+    self._graph_store.save(nodes, edges)
+
+    summary_docs = self._summary_doc_builder.build(index_input.files)
+    self._summary_index.index(summary_docs)
+
+    metadata_records = build_metadata(index_input.files)
+    self._metadata_store.save(metadata_records)
+
+    manifest = self._manifest_builder.build(...)
+    manifest.save(...)
+
+    return IndexBuildResult(...)
+```
+
+---
+
+# Recommended build order
+
+Implement in this order:
+
+1. `models.py`
+2. `interfaces.py`
+3. `index_manifest.py`
+4. `builders/index_input_builder.py`
+5. `lexical/lexical_document_builder.py`
+6. `metadata/metadata_store.py`
+7. `graph/graph_builder.py`
+8. `graph/graph_store.py`
+9. `summary/summary_document_builder.py`
+10. `summary/summary_index.py`
+11. `vector/vector_document_builder.py`
+12. `vector/embedding_provider.py`
+13. `vector/vector_index.py`
+14. `lexical/bm25_index.py`
+15. `persistence/index_serializer.py`
+16. `persistence/index_loader.py`
+17. `indexing_service.py`
+
+---
+
+# V1 rule
+
+Keep index construction **deterministic and storage-focused**.
+
+It should:
+
+* transform extracted structure into indexes
+* store semantic / lexical / graph / summary / metadata views
+* persist build metadata cleanly
+
+It should not:
+
+* rerank results
+* expand graph neighbors for a query
+* decide final relevance
+* assemble final AI context
+
+---
+
+# In one line
+
+**Extraction understands code structure. Index construction stores that structure in forms that can be searched later.**
+
+Next best step: write **`models.py` for the index construction layer**.

@@ -1,0 +1,687 @@
+Here is the **concise execution summary** for the **context assembly layer**.
+
+# Goal
+
+Take retrieved candidates and turn them into a **clean agent-ready context bundle**.
+
+It should:
+
+* group and deduplicate retrieved chunks
+* attach related symbols/files/dependencies
+* compress noisy context
+* order context by importance
+* enforce token / size budget
+* output structured prompt-ready context
+
+It should **not**:
+
+* search indexes
+* rerank raw retrieval candidates
+* generate final user answer
+
+---
+
+# Folder structure
+
+```text
+src/
+  context_assembly/
+    __init__.py
+    models.py
+    interfaces.py
+    assembly_service.py
+    assembly_config.py
+
+    planners/
+      __init__.py
+      budget_planner.py
+      context_planner.py
+
+    selectors/
+      __init__.py
+      primary_selector.py
+      neighbor_selector.py
+      summary_selector.py
+
+    builders/
+      __init__.py
+      context_bundle_builder.py
+      prompt_context_builder.py
+
+    packers/
+      __init__.py
+      chunk_packer.py
+      section_packer.py
+
+    reducers/
+      __init__.py
+      deduplicator.py
+      overlap_reducer.py
+      context_compressor.py
+
+    organizers/
+      __init__.py
+      section_organizer.py
+      dependency_organizer.py
+
+    utils/
+      __init__.py
+      token_counter.py
+      truncation.py
+```
+
+---
+
+# Overall flow
+
+```text
+AssemblyService
+  -> ContextPlanner.plan()
+  -> BudgetPlanner.plan()
+  -> PrimarySelector.select()
+  -> NeighborSelector.select()
+  -> SummarySelector.select()
+  -> Deduplicator.deduplicate()
+  -> OverlapReducer.reduce()
+  -> ContextCompressor.compress()
+  -> DependencyOrganizer.organize()
+  -> SectionOrganizer.organize()
+  -> ChunkPacker.pack()
+  -> SectionPacker.pack()
+  -> ContextBundleBuilder.build()
+  -> PromptContextBuilder.build()
+  -> return ContextAssemblyResult
+```
+
+---
+
+# Main design
+
+You are building **6 main parts**:
+
+1. **planning**
+2. **selection**
+3. **reduction**
+4. **organization**
+5. **packing**
+6. **bundle building**
+
+---
+
+# File-by-file architecture
+
+## `models.py`
+
+**Purpose:** define all context assembly records.
+
+### Main content
+
+* `AssemblyQuery`
+* `AssemblyPlan`
+* `BudgetPlan`
+* `ContextItem`
+* `ContextSection`
+* `ContextBundle`
+* `PromptContext`
+* `ContextAssemblyStats`
+* `ContextAssemblyResult`
+
+### Responsibility
+
+* hold assembly input
+* hold selected context items
+* hold organized sections
+* hold final bundle and prompt-ready output
+
+### Main fields
+
+```python
+AssemblyQuery:
+  raw_query
+  intent
+  target_token_budget
+  max_chunks
+
+AssemblyPlan:
+  include_primary
+  include_neighbors
+  include_summaries
+  include_dependencies
+
+BudgetPlan:
+  total_tokens
+  primary_tokens
+  neighbor_tokens
+  summary_tokens
+  reserve_tokens
+
+ContextItem:
+  id
+  file_path
+  symbol_id
+  item_type
+  text
+  score
+  source
+  token_count
+  reasons
+
+ContextSection:
+  name
+  priority
+  items
+  token_count
+
+ContextBundle:
+  query
+  intent
+  target_symbols
+  primary_items
+  neighbor_items
+  summary_items
+  sections
+  total_tokens
+
+PromptContext:
+  system_context
+  repo_context
+  task_context
+
+ContextAssemblyStats:
+  input_candidates
+  selected_items
+  dropped_items
+  total_tokens
+
+ContextAssemblyResult:
+  bundle
+  prompt_context
+  stats
+```
+
+---
+
+## `interfaces.py`
+
+**Purpose:** define contracts only.
+
+### Main content
+
+Protocols:
+
+* `ContextPlannerProtocol`
+* `BudgetPlannerProtocol`
+* `PrimarySelectorProtocol`
+* `NeighborSelectorProtocol`
+* `SummarySelectorProtocol`
+* `DeduplicatorProtocol`
+* `OverlapReducerProtocol`
+* `ContextCompressorProtocol`
+* `DependencyOrganizerProtocol`
+* `SectionOrganizerProtocol`
+* `ChunkPackerProtocol`
+* `SectionPackerProtocol`
+* `ContextBundleBuilderProtocol`
+* `PromptContextBuilderProtocol`
+
+### Responsibility
+
+keep assembly parts swappable
+
+---
+
+## `assembly_config.py`
+
+**Purpose:** central assembly tuning config.
+
+### Main content
+
+* `AssemblyConfig`
+
+### Main fields
+
+* max total tokens
+* max primary chunks
+* max neighbor chunks
+* max summary chunks
+* section priorities
+* truncation strategy
+
+### Responsibility
+
+keep token and packing rules outside service code
+
+---
+
+# planners
+
+## `planners/context_planner.py`
+
+**Purpose:** decide assembly strategy from retrieval result.
+
+### Main class
+
+* `ContextPlanner`
+
+### Main methods
+
+* `plan(retrieval_result) -> AssemblyPlan`
+
+### Responsibility
+
+decide whether to include:
+
+* primary code
+* graph neighbors
+* summaries
+* dependencies
+
+Example:
+
+* symbol lookup → more primary, fewer summaries
+* architecture question → more summaries, broader neighbors
+* bug trace → more callers/callees and dependencies
+
+---
+
+## `planners/budget_planner.py`
+
+**Purpose:** split total token budget.
+
+### Main class
+
+* `BudgetPlanner`
+
+### Main methods
+
+* `plan(query, assembly_plan) -> BudgetPlan`
+
+### Responsibility
+
+allocate token budget across:
+
+* primary items
+* neighbors
+* summaries
+* reserved space
+
+---
+
+# selectors
+
+## `selectors/primary_selector.py`
+
+**Purpose:** choose highest-value direct retrieval hits.
+
+### Main class
+
+* `PrimarySelector`
+
+### Main methods
+
+* `select(retrieval_result, budget_plan) -> list[ContextItem]`
+
+### Responsibility
+
+choose the main chunks most directly relevant to the query
+
+---
+
+## `selectors/neighbor_selector.py`
+
+**Purpose:** choose supporting dependency / graph context.
+
+### Main class
+
+* `NeighborSelector`
+
+### Main methods
+
+* `select(retrieval_result, budget_plan) -> list[ContextItem]`
+
+### Responsibility
+
+choose nearby context like:
+
+* caller/callee
+* same file helper
+* imported dependency
+* parent class / related method
+
+---
+
+## `selectors/summary_selector.py`
+
+**Purpose:** choose compact overview context.
+
+### Main class
+
+* `SummarySelector`
+
+### Main methods
+
+* `select(retrieval_result, budget_plan) -> list[ContextItem]`
+
+### Responsibility
+
+include short repo/module/file summaries when they help orientation
+
+---
+
+# reducers
+
+## `reducers/deduplicator.py`
+
+**Purpose:** remove exact duplicates.
+
+### Main class
+
+* `Deduplicator`
+
+### Main methods
+
+* `deduplicate(items) -> list[ContextItem]`
+
+### Responsibility
+
+remove repeated chunks from multiple retrieval paths
+
+---
+
+## `reducers/overlap_reducer.py`
+
+**Purpose:** reduce redundant overlapping code.
+
+### Main class
+
+* `OverlapReducer`
+
+### Main methods
+
+* `reduce(items) -> list[ContextItem]`
+
+### Responsibility
+
+avoid sending multiple chunks that mostly contain the same lines/text
+
+---
+
+## `reducers/context_compressor.py`
+
+**Purpose:** compress low-priority context when over budget.
+
+### Main class
+
+* `ContextCompressor`
+
+### Main methods
+
+* `compress(items, budget_plan) -> list[ContextItem]`
+* `_truncate_item(...)`
+* `_drop_low_priority(...)`
+
+### Responsibility
+
+fit selected context into target token budget without losing main signal
+
+---
+
+# organizers
+
+## `organizers/dependency_organizer.py`
+
+**Purpose:** attach dependency structure.
+
+### Main class
+
+* `DependencyOrganizer`
+
+### Main methods
+
+* `organize(primary, neighbors) -> list[ContextItem]`
+
+### Responsibility
+
+group supporting context near the primary item it explains
+
+---
+
+## `organizers/section_organizer.py`
+
+**Purpose:** organize items into sections.
+
+### Main class
+
+* `SectionOrganizer`
+
+### Main methods
+
+* `organize(primary, neighbors, summaries) -> list[ContextSection]`
+
+### Responsibility
+
+create sections like:
+
+* primary code
+* related dependencies
+* summaries
+* supporting files
+
+---
+
+# packers
+
+## `packers/chunk_packer.py`
+
+**Purpose:** format raw items for context output.
+
+### Main class
+
+* `ChunkPacker`
+
+### Main methods
+
+* `pack(items) -> list[ContextItem]`
+
+### Responsibility
+
+normalize final item text format, labels, headers, path markers
+
+Example packed chunk:
+
+```text
+[primary]
+file: src/auth/service.py
+symbol: verify_token
+score: 0.92
+...
+```
+
+---
+
+## `packers/section_packer.py`
+
+**Purpose:** format organized sections.
+
+### Main class
+
+* `SectionPacker`
+
+### Main methods
+
+* `pack(sections) -> list[ContextSection]`
+
+### Responsibility
+
+turn sections into clean ordered prompt-ready blocks
+
+---
+
+# builders
+
+## `builders/context_bundle_builder.py`
+
+**Purpose:** build the final structured context bundle.
+
+### Main class
+
+* `ContextBundleBuilder`
+
+### Main methods
+
+* `build(query, intent, primary, neighbors, summaries, sections) -> ContextBundle`
+
+### Responsibility
+
+produce structured bundle for agent/runtime use
+
+---
+
+## `builders/prompt_context_builder.py`
+
+**Purpose:** convert bundle into prompt-consumable text blocks.
+
+### Main class
+
+* `PromptContextBuilder`
+
+### Main methods
+
+* `build(bundle) -> PromptContext`
+
+### Responsibility
+
+create final text blocks to inject into coding agent prompt
+
+Typical output:
+
+* system context block
+* repo/task context block
+* selected code context block
+
+---
+
+# service
+
+## `assembly_service.py`
+
+**Purpose:** single public entrypoint for context assembly.
+
+### Main class
+
+* `AssemblyService`
+
+### Main methods
+
+* `assemble(retrieval_result, raw_query, intent) -> ContextAssemblyResult`
+* `_select_primary(...)`
+* `_select_neighbors(...)`
+* `_select_summaries(...)`
+
+### Responsibility
+
+orchestrate full context assembly pipeline
+
+### Internal flow
+
+```python
+def assemble(self, retrieval_result, raw_query, intent):
+    query = AssemblyQuery(
+        raw_query=raw_query,
+        intent=intent,
+        target_token_budget=self._config.max_total_tokens,
+        max_chunks=self._config.max_total_chunks,
+    )
+
+    assembly_plan = self._context_planner.plan(retrieval_result)
+    budget_plan = self._budget_planner.plan(query, assembly_plan)
+
+    primary_items = self._primary_selector.select(retrieval_result, budget_plan)
+    neighbor_items = self._neighbor_selector.select(retrieval_result, budget_plan)
+    summary_items = self._summary_selector.select(retrieval_result, budget_plan)
+
+    items = primary_items + neighbor_items + summary_items
+    items = self._deduplicator.deduplicate(items)
+    items = self._overlap_reducer.reduce(items)
+    items = self._context_compressor.compress(items, budget_plan)
+
+    organized_neighbors = self._dependency_organizer.organize(primary_items, neighbor_items)
+    sections = self._section_organizer.organize(
+        primary_items,
+        organized_neighbors,
+        summary_items,
+    )
+
+    packed_primary = self._chunk_packer.pack(primary_items)
+    packed_neighbors = self._chunk_packer.pack(organized_neighbors)
+    packed_summaries = self._chunk_packer.pack(summary_items)
+    packed_sections = self._section_packer.pack(sections)
+
+    bundle = self._bundle_builder.build(
+        query=query,
+        intent=intent,
+        primary=packed_primary,
+        neighbors=packed_neighbors,
+        summaries=packed_summaries,
+        sections=packed_sections,
+    )
+
+    prompt_context = self._prompt_context_builder.build(bundle)
+
+    return ContextAssemblyResult(
+        bundle=bundle,
+        prompt_context=prompt_context,
+        stats=...,
+    )
+```
+
+---
+
+# Recommended build order
+
+Implement in this order:
+
+1. `models.py`
+2. `interfaces.py`
+3. `assembly_config.py`
+4. `planners/context_planner.py`
+5. `planners/budget_planner.py`
+6. `selectors/primary_selector.py`
+7. `selectors/neighbor_selector.py`
+8. `selectors/summary_selector.py`
+9. `reducers/deduplicator.py`
+10. `reducers/overlap_reducer.py`
+11. `reducers/context_compressor.py`
+12. `organizers/dependency_organizer.py`
+13. `organizers/section_organizer.py`
+14. `packers/chunk_packer.py`
+15. `packers/section_packer.py`
+16. `builders/context_bundle_builder.py`
+17. `builders/prompt_context_builder.py`
+18. `assembly_service.py`
+
+---
+
+# V1 rule
+
+Keep context assembly **deterministic and packing-focused**.
+
+It should:
+
+* choose and organize already-retrieved context
+* fit within budget
+* output clean structured context
+
+It should not:
+
+* perform new retrieval
+* call an LLM to summarize
+* decide the final answer
+
+---
+
+# In one line
+
+**Retrieval finds relevant knowledge. Context assembly turns that knowledge into a compact prompt-ready bundle for the coding agent.**
+
+Next best step: write **`models.py` for the context assembly layer**.

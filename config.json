@@ -1,5 +1,22 @@
 {
   "models": {
-    "context-extractor": "gpt-5-nano-2025-08-07"
+    "project_manager": {
+      "manager_agent": {
+        "number": "",
+        "model": ""
+      },
+      "task_decomposition_agent": {
+        "number": "",
+        "model": ""
+      },
+      "context_management_agent": {
+        "number": "",
+        "model": ""
+      },
+      "task_management_agent": {
+        "number": "",
+        "model": ""
+      }
+    }
   }
 }

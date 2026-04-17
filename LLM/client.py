@@ -3,14 +3,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.LLM.data_class import (
+from LLM.data_class import (
     LLMMessage,
     LLMRequest,
     LLMResponse,
     LLMTask,
     LLMTaskResult,
 )
-from app.LLM.provider import LLMProvider
+from LLM.provider import LLMProvider
 
 
 class LLMClient:

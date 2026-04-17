@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Protocol, Any
 
-from app.LLM.data_class import LLMRequest, LLMResponse, LLMUsage
+from LLM.data_class import LLMRequest, LLMResponse, LLMUsage
 from openai import OpenAI
 
 
