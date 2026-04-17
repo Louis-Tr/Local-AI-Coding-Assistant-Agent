@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from indexing_engine.context_assembly.assembly_service import AssemblyService
 from indexing_engine.engine.config import EngineConfig, EngineConfigLoader
 from indexing_engine.extraction.extraction_service import ExtractionService
@@ -46,10 +48,14 @@ from indexing_engine.retrieval.summary.summary_retriever import SummaryRetriever
 from indexing_engine.retrieval.vector.vector_retriever import VectorRetriever
 
 
+logger = logging.getLogger(__name__)
+
+
 class IndexEngine:
     def __init__(self, config: EngineConfig) -> None:
         self._config = config
 
+        logger.info("Initializing IndexEngine for repo_root=%s", config.repo_root_path)
         self._ingestion_service = self._build_ingestion_service()
         self._extraction_service = self._build_extraction_service()
         self._indexing_service = self._build_indexing_service()
@@ -65,12 +71,19 @@ class IndexEngine:
         return self._config
 
     def ingest(self):
+        logger.info("Running ingestion for repo=%s", self._config.repo_root_path)
         return self._ingestion_service.run(str(self._config.repo_root_path))
 
     def extract(self, ingestion_result):
+        logger.info("Running extraction for %s files", len(ingestion_result.files))
         return self._extraction_service.run(ingestion_result.files)
 
     def index(self, extraction_result):
+        logger.info(
+            "Building indexes in output_dir=%s for repo_id=%s",
+            self._config.index_dir_path,
+            self._config.repo_root_path.name,
+        )
         return self._indexing_service.build(
             extraction_result=extraction_result,
             output_dir=str(self._config.index_dir_path),
@@ -78,9 +91,11 @@ class IndexEngine:
         )
 
     def build_indexes(self):
+        logger.info("Starting full indexing pipeline")
         ingestion_result = self.ingest()
         extraction_result = self.extract(ingestion_result)
         index_result = self.index(extraction_result)
+        logger.info("Completed full indexing pipeline")
         return {
             "ingestion": ingestion_result,
             "extraction": extraction_result,
@@ -88,6 +103,7 @@ class IndexEngine:
         }
 
     def create_retrieval_service(self) -> RetrievalService:
+        logger.info("Loading persisted indexes from %s", self._config.index_dir_path)
         lexical_index = BM25Index()
         lexical_index.load(str(self._config.index_dir_path / "lexical_index.json"))
 
@@ -122,10 +138,12 @@ class IndexEngine:
         )
 
     def retrieve(self, query: str):
+        logger.info("Retrieving context for query=%r", query)
         retrieval_service = self.create_retrieval_service()
         return retrieval_service.retrieve(query, top_k=self._config.retrieval.top_k)
 
     def assemble(self, query: str):
+        logger.info("Assembling context for query=%r", query)
         retrieval_result = self.retrieve(query)
         intent_name = getattr(retrieval_result.intent, "name", "implementation")
         return self._assembly_service.assemble(
@@ -135,6 +153,7 @@ class IndexEngine:
         )
 
     def run(self, query: str):
+        logger.info("Running full index + retrieve + assemble flow for query=%r", query)
         self.build_indexes()
         retrieval_result = self.retrieve(query)
         assembly_result = self.assemble(query)

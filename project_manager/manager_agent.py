@@ -1,6 +1,7 @@
 # app/project_manager/manager_agent.py
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -14,6 +15,9 @@ from project_manager.task_decomposition_agent import (
     TaskScopeSize,
 )
 from project_manager.task_management_agent import TaskManagementAgent
+
+
+logger = logging.getLogger(__name__)
 
 
 class ManagerAgentStatus(str, Enum):
@@ -55,12 +59,19 @@ class ManagerAgent(Agent):
         *,
         scope_size: TaskScopeSize = TaskScopeSize.MEDIUM,
     ) -> dict[str, Any]:
+        logger.info(
+            "ManagerAgent(%s) execute_project_request scope=%s request=%r",
+            self.id,
+            scope_size.value,
+            request,
+        )
         self.active_user_request = request
         self.manager_status = ManagerAgentStatus.ORCHESTRATING
         self.status = AgentStatus.WORKING
 
         plan = self._decompose_request(request=request, scope_size=scope_size)
         tasks = (plan or {}).get("tasks", [])
+        logger.info("ManagerAgent(%s) generated task count=%s", self.id, len(tasks))
 
         task_contexts: list[dict[str, Any]] = []
         for index, task_payload in enumerate(tasks):
@@ -87,6 +98,7 @@ class ManagerAgent(Agent):
 
         self.status = AgentStatus.IDLE
         self.manager_status = ManagerAgentStatus.IDLE
+        logger.info("ManagerAgent(%s) request execution finished", self.id)
 
         return {
             "plan": plan,
@@ -102,6 +114,7 @@ class ManagerAgent(Agent):
     ) -> dict[str, Any] | None:
         agent = self._select_available_decomposition_agent()
         if agent is None:
+            logger.warning("ManagerAgent(%s) no available decomposition agent", self.id)
             return None
         return agent.decompose(request=request, scope_size=scope_size.value)
 
@@ -113,6 +126,7 @@ class ManagerAgent(Agent):
     ) -> dict[str, Any] | None:
         agent = self._select_available_context_agent()
         if agent is None:
+            logger.warning("ManagerAgent(%s) no available context agent", self.id)
             return None
         return agent.gather_context(task_id=task_id, query=query)
 
@@ -124,6 +138,7 @@ class ManagerAgent(Agent):
     ) -> dict[str, Any] | None:
         agent = self._select_available_task_management_agent()
         if agent is None:
+            logger.warning("ManagerAgent(%s) no available task management agent", self.id)
             return None
         return agent.assign_task(
             task_id=task_id,
@@ -132,6 +147,9 @@ class ManagerAgent(Agent):
 
     def _build_context_query(self, task_payload: dict[str, Any]) -> str:
         if self.llm_client is None:
+            logger.info(
+                "ManagerAgent(%s) building context query without llm_client", self.id
+            )
             return task_payload.get("title", "") or task_payload.get("description", "")
 
         result = self.llm_client.run_task(
@@ -152,6 +170,7 @@ class ManagerAgent(Agent):
                 metadata={"expect_json": True},
             )
         )
+        logger.info("ManagerAgent(%s) context query built using llm_client", self.id)
         return (result.parsed_json or {}).get("query", "")
 
     def _select_available_decomposition_agent(self) -> TaskDecompositionAgent | None:
