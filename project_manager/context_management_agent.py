@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict, is_dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Optional
 
 from LLM.client import LLMClient
@@ -277,6 +278,30 @@ class ContextManagementAgent(Agent):
             )
         ).strip()
 
+    def _to_plain_data(self, value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+
+        if isinstance(value, Path):
+            return str(value)
+
+        if isinstance(value, dict):
+            return {str(k): self._to_plain_data(v) for k, v in value.items()}
+
+        if isinstance(value, (list, tuple, set)):
+            return [self._to_plain_data(v) for v in value]
+
+        if is_dataclass(value):
+            return self._to_plain_data(asdict(value))
+
+        if hasattr(value, "__dict__"):
+            return self._to_plain_data(vars(value))
+
+        return str(value)
+
+    def _json_safe_result(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._to_plain_data(payload)
+
     # =========================================================================
     # Candidate summarization / selection
     # =========================================================================
@@ -416,11 +441,11 @@ class ContextManagementAgent(Agent):
         retrievals = [self.index_engine.retrieve(query) for query in queries]
         assemblies = [self.index_engine.assemble(query) for query in queries]
 
-        self.global_context = {
+        self.global_context = self._json_safe_result({
             "queries": queries,
             "retrievals": retrievals,
             "assemblies": assemblies,
-        }
+        })
 
         self.reset()
         logger.info(
@@ -492,6 +517,8 @@ class ContextManagementAgent(Agent):
             "ContextManagementAgent(%s) generated compact global context",
             self.id,
         )
+
+        self.reset()
         return summary
 
     def get_compact_global_context(self) -> dict[str, Any] | None:
@@ -527,10 +554,10 @@ class ContextManagementAgent(Agent):
             "ContextManagementAgent(%s) completed search_context",
             self.id,
         )
-        return {
+        return self._json_safe_result({
             "query": query,
             "retrieval": retrieval,
-        }
+        })
 
     def retrieve_context(self, query: str) -> dict[str, Any] | None:
         logger.info(
@@ -554,11 +581,11 @@ class ContextManagementAgent(Agent):
             "ContextManagementAgent(%s) completed retrieve_context",
             self.id,
         )
-        return {
+        return self._json_safe_result({
             "query": query,
             "retrieval": retrieval,
             "assembly": assembly,
-        }
+        })
 
     def build_task_context(self, task: dict[str, Any]) -> dict[str, Any] | None:
         task_id = str(task.get("id", "")).strip()
@@ -620,7 +647,7 @@ class ContextManagementAgent(Agent):
             selected_candidates=selected_candidates,
         )
 
-        result = {
+        result = self._json_safe_result({
             "task_id": task_id,
             "task": task,
             "compact_global_context": self.compact_global_context,
@@ -630,7 +657,7 @@ class ContextManagementAgent(Agent):
             "selected_candidate_ids": selected_ids,
             "selected_candidates": selected_candidates,
             "assembly": assembly,
-        }
+        })
 
         self.reset()
         logger.info(
@@ -641,39 +668,35 @@ class ContextManagementAgent(Agent):
         return result
 
     def gather_context(self, task_id: str, query: str) -> dict[str, Any] | None:
-        logger.info(
-            "ContextManagementAgent(%s) gather_context task_id=%r query=%r",
-            self.id,
-            task_id,
-            query,
-        )
-
         self.set_active_task(task_id)
         self.set_query(query)
 
-        if not self._ensure_index_ready():
-            return None
+        try:
+            if not self._ensure_index_ready():
+                return None
 
-        compact_global_context = self.get_compact_global_context()
-        context_result = self.retrieve_context(query)
+            compact_global_context = self.get_compact_global_context()
+            context_result = self.retrieve_context(query)
 
-        if context_result is None:
-            return {
+            if context_result is None:
+                return self._json_safe_result({
+                    "task_id": task_id,
+                    "request": query,
+                    "refined_query": query,
+                    "compact_global_context": compact_global_context,
+                    "retrieval": None,
+                    "assembly": None,
+                    "source": "context_agent_empty",
+                })
+
+            return self._json_safe_result({
                 "task_id": task_id,
                 "request": query,
                 "refined_query": query,
                 "compact_global_context": compact_global_context,
-                "retrieval": None,
-                "assembly": None,
-                "source": "context_agent_empty",
-            }
-
-        return {
-            "task_id": task_id,
-            "request": query,
-            "refined_query": query,
-            "compact_global_context": compact_global_context,
-            "retrieval": context_result.get("retrieval"),
-            "assembly": context_result.get("assembly"),
-            "source": "context_agent",
-        }
+                "retrieval": context_result.get("retrieval"),
+                "assembly": context_result.get("assembly"),
+                "source": "context_agent",
+            })
+        finally:
+            self.reset()

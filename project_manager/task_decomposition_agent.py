@@ -118,6 +118,7 @@ class TaskDecompositionAgent(Agent):
                     }
                 },
                 "required": ["tasks"],
+                "additionalProperties": False,
             },
             model=self.model_name,
             metadata={"expect_json": True},

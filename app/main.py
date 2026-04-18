@@ -103,7 +103,7 @@ def build_project_manager_llm_clients(
         max_retries = agent_cfg.get("max_retries", 1)
 
         if provider_name == "openai" and not openai_api_key:
-            return None
+            raise ValueError("Missing openai_api_key in config")
 
         return build_llm_client(
             provider_name=provider_name,
@@ -228,6 +228,13 @@ def build_manager_from_config(
         decompose_model=decompose_model,
         task_management_model=task_management_model,
     )
+
+    print("LLM clients:")
+    print(llm_clients)
+
+    print("Context agent llm:", context_agent.llm_client)
+    print("Decompose agent llm:", decompose_agent.llm_client)
+    print("Task mgmt agent llm:", task_management_agent.llm_client)
 
     return manager
 
