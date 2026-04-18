@@ -114,7 +114,20 @@ class TaskDecompositionAgent(Agent):
                 "properties": {
                     "tasks": {
                         "type": "array",
-                        "items": {"type": "object"},
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "title": {"type": "string"},
+                                "description": {"type": "string"},
+                                "depends_on": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                            },
+                            "required": ["id", "title", "description", "depends_on"],
+                            "additionalProperties": False,
+                        },
                     }
                 },
                 "required": ["tasks"],
