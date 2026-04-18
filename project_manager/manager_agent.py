@@ -69,6 +69,9 @@ class ManagerAgent(Agent):
         self.manager_status = ManagerAgentStatus.ORCHESTRATING
         self.status = AgentStatus.WORKING
 
+        # Step 1: Detect or generate global context using index engine
+        self.context_management_agents.generate_global_context()
+
         plan = self._decompose_request(request=request, scope_size=scope_size)
         tasks = (plan or {}).get("tasks", [])
         logger.info("ManagerAgent(%s) generated task count=%s", self.id, len(tasks))

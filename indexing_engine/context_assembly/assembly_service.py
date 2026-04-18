@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from .assembly_config import AssemblyConfig
 from .builders.context_bundle_builder import ContextBundleBuilder
 from .builders.prompt_context_builder import PromptContextBuilder
@@ -117,5 +119,68 @@ class AssemblyService:
         return ContextAssemblyResult(
             bundle=bundle,
             prompt_context=prompt_context,
+            stats=stats,
+        )
+
+    def assemble_from_candidates(
+            self,
+            *,
+            retrieval_result: Any,
+            selected_candidates: list[Any],
+            raw_query: str,
+            intent: str,
+    ):
+        """
+        Assemble context from an explicit candidate subset instead of
+        re-running full retrieval selection.
+
+        Strategy:
+        - clone the retrieval result shape
+        - replace candidates with the selected subset
+        - reuse the normal assemble pipeline
+        """
+        filtered_result = self._clone_retrieval_result_with_candidates(
+            retrieval_result=retrieval_result,
+            candidates=selected_candidates,
+        )
+
+        return self.assemble(
+            retrieval_result=filtered_result,
+            raw_query=raw_query,
+            intent=intent,
+        )
+
+    def _clone_retrieval_result_with_candidates(
+            self,
+            *,
+            retrieval_result: Any,
+            candidates: list[Any],
+    ):
+        """
+        Best-effort shallow clone of RetrievalResult while replacing candidates.
+
+        This assumes your RetrievalResult constructor accepts:
+        - query
+        - intent
+        - candidates
+        - stats
+        """
+        result_type = type(retrieval_result)
+
+        stats = getattr(retrieval_result, "stats", None)
+        if stats is not None:
+            stats_type = type(stats)
+            stats = stats_type(
+                lexical_hits=getattr(stats, "lexical_hits", 0),
+                vector_hits=getattr(stats, "vector_hits", 0),
+                summary_hits=getattr(stats, "summary_hits", 0),
+                graph_expanded=getattr(stats, "graph_expanded", 0),
+                returned=len(candidates),
+            )
+
+        return result_type(
+            query=getattr(retrieval_result, "query"),
+            intent=getattr(retrieval_result, "intent"),
+            candidates=candidates,
             stats=stats,
         )

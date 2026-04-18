@@ -206,3 +206,18 @@ class IndexEngine:
             metadata_store=MetadataStore(),
             index_input_builder=IndexInputBuilder(),
         )
+
+    def assemble_from_candidates(self, retrieval_result, selected_candidates):
+        logger.info(
+            "Assembling context from selected candidates for query=%r",
+            getattr(getattr(retrieval_result, "query", None), "raw_text", None),
+        )
+        raw_query = getattr(getattr(retrieval_result, "query", None), "raw_text", "")
+        intent_name = getattr(getattr(retrieval_result, "intent", None), "name", "implementation")
+
+        return self._assembly_service.assemble_from_candidates(
+            retrieval_result=retrieval_result,
+            selected_candidates=selected_candidates,
+            raw_query=raw_query,
+            intent=intent_name,
+        )

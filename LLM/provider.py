@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import Protocol, Any
+import re
 
 from LLM.data_class import LLMRequest, LLMResponse, LLMUsage
 from openai import OpenAI
@@ -126,11 +127,27 @@ class OpenAIProvider(BaseLLMProvider):
         kwargs = {
             "model": model,
             "input": input_messages,
-            "max_output_tokens": request.max_tokens,
         }
+
+        if request.max_tokens is not None:
+            kwargs["max_output_tokens"] = request.max_tokens
 
         if request.temperature is not None and not model.startswith("gpt-5"):
             kwargs["temperature"] = request.temperature
+
+        if request.response_format is not None:
+            schema_name = self._safe_schema_name(
+                str(request.metadata.get("task_name", "structured_output"))
+            )
+
+            kwargs["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": schema_name,
+                    "schema": request.response_format,
+                    "strict": True,
+                }
+            }
 
         response = self.client.responses.create(**kwargs)
 
@@ -211,3 +228,7 @@ class OpenAIProvider(BaseLLMProvider):
             output_tokens=output_tokens,
             total_tokens=total_tokens,
         )
+
+    def _safe_schema_name(self, name: str) -> str:
+        cleaned = re.sub(r"[^a-zA-Z0-9_-]", "_", name).strip("_")
+        return cleaned or "structured_output"

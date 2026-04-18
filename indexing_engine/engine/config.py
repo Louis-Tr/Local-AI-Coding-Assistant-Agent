@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(slots=True, frozen=True)
@@ -13,8 +13,8 @@ class RetrievalConfigData:
 @dataclass(slots=True, frozen=True)
 class EngineConfig:
     repo_root: str
-    snapshot_dir: str = ".super_agent/snapshots"
-    index_dir: str = ".super_agent/indexes"
+    snapshot_dir: str
+    index_dir: str
     supported_languages: list[str] = field(default_factory=lambda: [
         "python",
         "javascript",
@@ -41,22 +41,24 @@ class EngineConfig:
 
 
 class EngineConfigLoader:
-    def __init__(self, file_name: str = ".super_agent.config") -> None:
-        self._file_name = file_name
-
-    def load(self, start_path: str | Path = ".") -> EngineConfig:
-        start = Path(start_path).resolve()
-        config_path = self._find_config(start)
-
-        with config_path.open("r", encoding="utf-8") as file_obj:
-            payload = json.load(file_obj)
-
+    def load(self, payload: dict[str, Any]) -> EngineConfig:
         retrieval_payload = payload.get("retrieval", {})
 
+        repo_root = payload.get("repo_root")
+        snapshot_dir = payload.get("snapshot_dir")
+        index_dir = payload.get("index_dir")
+
+        if not repo_root:
+            raise ValueError("index_engine.repo_root is required")
+        if not snapshot_dir:
+            raise ValueError("index_engine.snapshot_dir is required")
+        if not index_dir:
+            raise ValueError("index_engine.index_dir is required")
+
         return EngineConfig(
-            repo_root=payload["repo_root"],
-            snapshot_dir=payload.get("snapshot_dir", ".super_agent/snapshots"),
-            index_dir=payload.get("index_dir", ".super_agent/indexes"),
+            repo_root=repo_root,
+            snapshot_dir=snapshot_dir,
+            index_dir=index_dir,
             supported_languages=payload.get("supported_languages", [
                 "python",
                 "javascript",
@@ -71,11 +73,3 @@ class EngineConfigLoader:
                 top_k=retrieval_payload.get("top_k", 10),
             ),
         )
-
-    def _find_config(self, start: Path) -> Path:
-        current = start
-        for candidate in [current, *current.parents]:
-            path = candidate / self._file_name
-            if path.exists():
-                return path
-        raise FileNotFoundError(f"Could not find {self._file_name} from {start}")
