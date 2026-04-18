@@ -6,11 +6,6 @@ from typing import Any
 
 
 @dataclass(slots=True, frozen=True)
-class RetrievalConfigData:
-    top_k: int = 10
-
-
-@dataclass(slots=True, frozen=True)
 class EngineConfig:
     repo_root: str
     snapshot_dir: str
@@ -25,7 +20,7 @@ class EngineConfig:
         "java",
         "sql",
     ])
-    retrieval: RetrievalConfigData = field(default_factory=RetrievalConfigData)
+    retrieval: dict[str, Any] = field(default_factory=dict)
 
     @property
     def repo_root_path(self) -> Path:
@@ -69,7 +64,5 @@ class EngineConfigLoader:
                 "java",
                 "sql",
             ]),
-            retrieval=RetrievalConfigData(
-                top_k=retrieval_payload.get("top_k", 10),
-            ),
+            retrieval=retrieval_payload,
         )

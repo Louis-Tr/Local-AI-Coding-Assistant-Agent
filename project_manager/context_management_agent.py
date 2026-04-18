@@ -166,6 +166,10 @@ class ContextManagementAgent(Agent):
     # =========================================================================
     # Task formatting / query selection
     # =========================================================================
+
+    def _should_refine_query_with_llm(self, task: dict[str, Any]) -> bool:
+        return bool(task.get("needs_query_refinement", False))
+
     def _task_to_text(self, task: dict[str, Any]) -> str:
         title = task.get("title", "")
         description = task.get("description", "")
@@ -261,6 +265,17 @@ class ContextManagementAgent(Agent):
             self.add_note(reason)
 
         return refined_query or fallback_query
+
+    def _build_fallback_query(self, task: dict[str, Any]) -> str:
+        return " ".join(
+            filter(
+                None,
+                [
+                    str(task.get("title", "")).strip(),
+                    str(task.get("description", "")).strip(),
+                ],
+            )
+        ).strip()
 
     # =========================================================================
     # Candidate summarization / selection
@@ -568,7 +583,20 @@ class ContextManagementAgent(Agent):
         if self.compact_global_context is None:
             self.get_compact_global_context()
 
-        refined_query = self._select_task_query(task)
+        if self._should_refine_query_with_llm(task):
+            logger.info(
+                "ContextManagementAgent(%s) using LLM query refinement for task_id=%s",
+                self.id,
+                task_id,
+            )
+            refined_query = self._select_task_query(task)
+        else:
+            logger.info(
+                "ContextManagementAgent(%s) using fallback query for task_id=%s",
+                self.id,
+                task_id,
+            )
+            refined_query = self._build_fallback_query(task)
         self.set_query(refined_query)
 
         self.start_retrieval()
@@ -611,3 +639,41 @@ class ContextManagementAgent(Agent):
             task_id,
         )
         return result
+
+    def gather_context(self, task_id: str, query: str) -> dict[str, Any] | None:
+        logger.info(
+            "ContextManagementAgent(%s) gather_context task_id=%r query=%r",
+            self.id,
+            task_id,
+            query,
+        )
+
+        self.set_active_task(task_id)
+        self.set_query(query)
+
+        if not self._ensure_index_ready():
+            return None
+
+        compact_global_context = self.get_compact_global_context()
+        context_result = self.retrieve_context(query)
+
+        if context_result is None:
+            return {
+                "task_id": task_id,
+                "request": query,
+                "refined_query": query,
+                "compact_global_context": compact_global_context,
+                "retrieval": None,
+                "assembly": None,
+                "source": "context_agent_empty",
+            }
+
+        return {
+            "task_id": task_id,
+            "request": query,
+            "refined_query": query,
+            "compact_global_context": compact_global_context,
+            "retrieval": context_result.get("retrieval"),
+            "assembly": context_result.get("assembly"),
+            "source": "context_agent",
+        }

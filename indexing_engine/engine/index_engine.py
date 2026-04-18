@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from indexing_engine.context_assembly.assembly_service import AssemblyService
 from indexing_engine.engine.config import EngineConfig, EngineConfigLoader
@@ -62,8 +63,8 @@ class IndexEngine:
         self._assembly_service = AssemblyService()
 
     @classmethod
-    def from_config_file(cls, start_path: str = ".") -> "IndexEngine":
-        config = EngineConfigLoader().load(start_path)
+    def from_config_dict(cls, payload: dict[str, Any]) -> "IndexEngine":
+        config = EngineConfigLoader().load(payload)
         return cls(config)
 
     @property
@@ -140,7 +141,8 @@ class IndexEngine:
     def retrieve(self, query: str):
         logger.info("Retrieving context for query=%r", query)
         retrieval_service = self.create_retrieval_service()
-        return retrieval_service.retrieve(query, top_k=self._config.retrieval.top_k)
+        top_k = self._config.retrieval.get("top_k", 5)
+        return retrieval_service.retrieve(query, top_k=top_k)
 
     def assemble(self, query: str):
         logger.info("Assembling context for query=%r", query)
