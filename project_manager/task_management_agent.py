@@ -137,6 +137,7 @@ class TaskManagementAgent(Agent):
                             "assignment_reason": {"type": "string"},
                         },
                         "required": ["task_id", "target_department"],
+                        "additionalProperties": False,
                     },
                     model=self.model_name,
                     metadata={"expect_json": True},
