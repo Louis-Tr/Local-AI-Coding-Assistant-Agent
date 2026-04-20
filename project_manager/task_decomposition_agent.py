@@ -267,6 +267,12 @@ class TaskDecompositionAgent(Agent):
                     "result": parsed,
                     "source": "task_decomposition_agent",
                     "status": "ok",
+                    "llm_response": {
+                        "content": result.response.content,
+                        "model": result.response.model,
+                        "provider": result.response.provider,
+                        "parsed_json": parsed,
+                    },
                 }
             except Exception as exc:  # pragma: no cover - defensive branch
                 last_error = exc

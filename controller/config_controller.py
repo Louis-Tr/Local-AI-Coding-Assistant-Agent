@@ -65,6 +65,11 @@ class ConfigController:
     def _normalize_project_manager(self, config: dict[str, Any]) -> None:
         logger.debug("ConfigController normalizing project_manager section")
         project_manager = _as_dict(config.setdefault("project_manager", {}))
+        snapshot_dir = str(project_manager.get("snapshot_dir", "")).strip()
+        if not snapshot_dir:
+            raise ValueError("Config field 'project_manager.snapshot_dir' is required.")
+        project_manager["snapshot_dir"] = snapshot_dir
+
         default_model = str(project_manager.get("default_model", "")).strip()
         if not default_model:
             raise ValueError(
