@@ -74,7 +74,7 @@ class JsonSnapshotStore(SnapshotStoreProtocol):
             return None
 
         data = json.loads(snapshot_path.read_text(encoding="utf-8"))
-        return RepoSnapshot(**data)
+        return self._deserialize_snapshot(data)
 
     def save(
         self,

@@ -102,9 +102,14 @@ class IndexingService:
     def _build_vector(self, file_structures: list[object], vector_path: str):
         documents = self._vector_doc_builder.build(file_structures)
         embeddings = self._embedding_provider.embed([doc.text for doc in documents])
+        if len(embeddings) != len(documents):
+            raise ValueError(
+                "embedding provider returned a mismatched embedding count: "
+                f"expected {len(documents)}, got {len(embeddings)}"
+            )
         updated_docs = [
             replace(doc, embedding=embedding)
-            for doc, embedding in zip(documents, embeddings, strict=False)
+            for doc, embedding in zip(documents, embeddings, strict=True)
         ]
         self._vector_index.index(updated_docs)
         self._vector_index.save(vector_path)
