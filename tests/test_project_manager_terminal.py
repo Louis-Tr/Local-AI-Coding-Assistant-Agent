@@ -20,7 +20,6 @@ from project_manager.config import ProjectManagerModelConfig
 from project_manager.factory import build_project_manager_agents
 from project_manager.task_decomposition_agent import TaskScopeSize
 
-
 CONFIG_PATH = ROOT_DIR / "config.json"
 TEST_PROJECT_PATH = ROOT_DIR / "simple_project"
 logger = logging.getLogger(__name__)
@@ -122,7 +121,7 @@ def main() -> int:
         build_project_manager_agents(
             provider=provider,
             pm_config=pm_config,
-            index_engine=index_engine,   # factory should pass this into context agents
+            index_engine=index_engine,  # factory should pass this into context agents
         )
     )
 

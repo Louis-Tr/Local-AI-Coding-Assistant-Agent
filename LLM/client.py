@@ -147,9 +147,7 @@ class LLMClient:
         messages: list[LLMMessage] = []
 
         if task.system_context:
-            messages.append(
-                LLMMessage(role="system", content=task.system_context)
-            )
+            messages.append(LLMMessage(role="system", content=task.system_context))
 
         user_parts: list[str] = []
 
@@ -164,9 +162,7 @@ class LLMClient:
         user_parts.append("Task:")
         user_parts.append(task.task_prompt)
 
-        messages.append(
-            LLMMessage(role="user", content="\n".join(user_parts))
-        )
+        messages.append(LLMMessage(role="user", content="\n".join(user_parts)))
 
         return messages
 

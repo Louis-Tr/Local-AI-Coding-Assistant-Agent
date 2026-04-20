@@ -4,7 +4,9 @@ from ..models import ContextItem
 
 
 class DependencyOrganizer:
-    def organize(self, primary: list[ContextItem], neighbors: list[ContextItem]) -> list[ContextItem]:
+    def organize(
+        self, primary: list[ContextItem], neighbors: list[ContextItem]
+    ) -> list[ContextItem]:
         if not primary:
             return neighbors
 

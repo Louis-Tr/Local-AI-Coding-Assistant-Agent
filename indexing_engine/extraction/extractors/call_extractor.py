@@ -44,7 +44,9 @@ class CallExtractor:
 
             def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
                 previous = self.current_symbol_id
-                self.current_symbol_id = self.outer._find_enclosing_symbol(symbols, node.lineno, getattr(node, "end_lineno", node.lineno))
+                self.current_symbol_id = self.outer._find_enclosing_symbol(
+                    symbols, node.lineno, getattr(node, "end_lineno", node.lineno)
+                )
                 self.generic_visit(node)
                 self.current_symbol_id = previous
 
@@ -60,7 +62,9 @@ class CallExtractor:
                             caller_symbol_id=self.current_symbol_id,
                             callee_name=callee_name,
                             start_line=getattr(node, "lineno", 0),
-                            end_line=getattr(node, "end_lineno", getattr(node, "lineno", 0)),
+                            end_line=getattr(
+                                node, "end_lineno", getattr(node, "lineno", 0)
+                            ),
                         )
                     )
                 self.generic_visit(node)
@@ -80,7 +84,16 @@ class CallExtractor:
         for idx, line in enumerate(parsed_file.source_text.splitlines(), start=1):
             for match in call_pattern.finditer(line):
                 name = match.group(1)
-                if name in {"if", "for", "while", "switch", "return", "function", "def", "class"}:
+                if name in {
+                    "if",
+                    "for",
+                    "while",
+                    "switch",
+                    "return",
+                    "function",
+                    "def",
+                    "class",
+                }:
                     continue
                 records.append(
                     CallRecord(
@@ -100,8 +113,7 @@ class CallExtractor:
         end_line: int,
     ) -> str | None:
         candidates = [
-            s for s in symbols
-            if s.start_line <= start_line and s.end_line >= end_line
+            s for s in symbols if s.start_line <= start_line and s.end_line >= end_line
         ]
         if not candidates:
             return None

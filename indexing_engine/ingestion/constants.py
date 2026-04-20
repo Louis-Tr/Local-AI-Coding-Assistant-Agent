@@ -25,7 +25,6 @@ from __future__ import annotations
 
 from typing import Final
 
-
 # ---------------------------------------------------------------------------
 # Language detection
 # ---------------------------------------------------------------------------
@@ -98,7 +97,6 @@ IGNORED_FILE_EXTENSIONS: Final[set[str]] = {
     ".svg",
     ".tif",
     ".tiff",
-
     # Audio / video
     ".mp3",
     ".wav",
@@ -108,7 +106,6 @@ IGNORED_FILE_EXTENSIONS: Final[set[str]] = {
     ".avi",
     ".mkv",
     ".webm",
-
     # Archives
     ".zip",
     ".tar",
@@ -117,7 +114,6 @@ IGNORED_FILE_EXTENSIONS: Final[set[str]] = {
     ".xz",
     ".7z",
     ".rar",
-
     # Binary / compiled artifacts
     ".exe",
     ".dll",
@@ -130,7 +126,6 @@ IGNORED_FILE_EXTENSIONS: Final[set[str]] = {
     ".class",
     ".jar",
     ".war",
-
     # Documents
     ".pdf",
     ".doc",
@@ -139,13 +134,11 @@ IGNORED_FILE_EXTENSIONS: Final[set[str]] = {
     ".pptx",
     ".xls",
     ".xlsx",
-
     # Fonts
     ".ttf",
     ".otf",
     ".woff",
     ".woff2",
-
     # Misc large / generated / lock files not useful for ingestion
     ".lock",
     ".min.js",
@@ -176,6 +169,10 @@ IGNORED_FILE_SUFFIXES: Final[tuple[str, ...]] = (
     ".swo",
     ".bak",
 )
+
+ALLOWED_HIDDEN_FILE_NAMES: Final[set[str]] = {
+    ".env",
+}
 
 
 # ---------------------------------------------------------------------------

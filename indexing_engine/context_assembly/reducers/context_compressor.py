@@ -12,7 +12,9 @@ class ContextCompressor:
         self._truncate_strategy = truncate_strategy
         self._token_counter = TokenCounter()
 
-    def compress(self, items: list[ContextItem], budget_plan: BudgetPlan) -> list[ContextItem]:
+    def compress(
+        self, items: list[ContextItem], budget_plan: BudgetPlan
+    ) -> list[ContextItem]:
         total_budget = budget_plan.total_tokens - budget_plan.reserve_tokens
         kept = sorted(items, key=lambda i: (-i.score, i.item_type, i.id))
 
@@ -26,12 +28,16 @@ class ContextCompressor:
 
             new_text = self._truncate_item(longest, max(16, longest.token_count // 2))
             new_token_count = self._token_counter.count(new_text)
-            kept[longest_idx] = replace(longest, text=new_text, token_count=new_token_count)
+            kept[longest_idx] = replace(
+                longest, text=new_text, token_count=new_token_count
+            )
 
         return kept
 
     def _truncate_item(self, item: ContextItem, max_tokens: int) -> str:
-        return truncate_text(item.text, max_tokens=max_tokens, strategy=self._truncate_strategy)
+        return truncate_text(
+            item.text, max_tokens=max_tokens, strategy=self._truncate_strategy
+        )
 
     def _total_tokens(self, items: list[ContextItem]) -> int:
         return sum(item.token_count for item in items)

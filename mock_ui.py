@@ -18,7 +18,6 @@ from project_manager.task_decomposition_agent import TaskScopeSize
 from project_manager.task_decomposition_agent import TaskDecompositionAgent
 from project_manager.task_management_agent import TaskManagementAgent
 
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
@@ -89,26 +88,34 @@ def build_mock_manager():
     manager = ManagerAgent(
         id="pm_manager_1",
         name="PM Manager Agent 1",
-        llm_client=LLMClient(provider=provider, default_model="mock-model", strict_json=True),
+        llm_client=LLMClient(
+            provider=provider, default_model="mock-model", strict_json=True
+        ),
         model_name="mock-model",
     )
     decomposition_agent = TaskDecompositionAgent(
         id="pm_decomposition_1",
         name="PM Task Decomposition Agent 1",
-        llm_client=LLMClient(provider=provider, default_model="mock-model", strict_json=True),
+        llm_client=LLMClient(
+            provider=provider, default_model="mock-model", strict_json=True
+        ),
         model_name="mock-model",
     )
     context_agent = ContextManagementAgent(
         id="pm_context_1",
         name="PM Context Agent 1",
-        llm_client=LLMClient(provider=provider, default_model="mock-model", strict_json=True),
+        llm_client=LLMClient(
+            provider=provider, default_model="mock-model", strict_json=True
+        ),
         model_name="mock-model",
         index_engine=index_engine,
     )
     task_agent = TaskManagementAgent(
         id="pm_task_1",
         name="PM Task Management Agent 1",
-        llm_client=LLMClient(provider=provider, default_model="mock-model", strict_json=True),
+        llm_client=LLMClient(
+            provider=provider, default_model="mock-model", strict_json=True
+        ),
         model_name="mock-model",
     )
 

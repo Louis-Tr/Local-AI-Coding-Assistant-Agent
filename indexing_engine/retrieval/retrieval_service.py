@@ -1,4 +1,5 @@
 """Public orchestration service for retrieval."""
+
 from __future__ import annotations
 
 from .builders.retrieval_result_builder import RetrievalResultBuilder

@@ -63,73 +63,46 @@ class JsonSnapshotStore(SnapshotStoreProtocol):
         self._storage_dir = Path(storage_dir)
         self._file_extension = file_extension
 
-    def load(self, repo_root: str) -> RepoSnapshot | None:
-        """
-        Load the previously saved snapshot for the repository.
-
-        Args:
-            repo_root:
-                Repository root path.
-
-        Returns:
-            A RepoSnapshot if found, otherwise None.
-
-        Raises:
-            OSError:
-                If the file exists but cannot be read.
-
-            json.JSONDecodeError:
-                If the snapshot file contains invalid JSON.
-
-            KeyError / TypeError:
-                If the JSON structure is invalid.
-        """
-        snapshot_path = self._snapshot_path(repo_root)
+    def load(
+        self,
+        repo_root: str,
+        repo_id: str | None = None,
+    ) -> RepoSnapshot | None:
+        snapshot_path = self._snapshot_path(repo_root, repo_id)
 
         if not snapshot_path.exists():
             return None
 
-        with snapshot_path.open("r", encoding="utf-8") as file_obj:
-            payload = json.load(file_obj)
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        return RepoSnapshot(**data)
 
-        return self._deserialize_snapshot(payload)
-
-    def save(self, snapshot: RepoSnapshot) -> None:
-        """
-        Persist the given repository snapshot.
-
-        Args:
-            snapshot:
-                Snapshot to save.
-
-        Raises:
-            OSError:
-                If the snapshot cannot be written.
-        """
-        snapshot_path = self._snapshot_path(snapshot.repo_root)
+    def save(
+        self,
+        snapshot: RepoSnapshot,
+        repo_id: str | None = None,
+    ) -> None:
+        snapshot_path = self._snapshot_path(snapshot.repo_root, repo_id)
         snapshot_path.parent.mkdir(parents=True, exist_ok=True)
 
-        payload = asdict(snapshot)
+        payload = {
+            "repo_root": snapshot.repo_root,
+            "scanned_at": snapshot.scanned_at,
+            "files": [asdict(file_record) for file_record in snapshot.files],
+        }
 
-        with snapshot_path.open("w", encoding="utf-8") as file_obj:
-            json.dump(payload, file_obj, ensure_ascii=False, indent=2)
+        snapshot_path.write_text(
+            json.dumps(payload, indent=2),
+            encoding="utf-8",
+        )
 
-    def _snapshot_path(self, repo_root: str) -> Path:
-        """
-        Build the stable snapshot file path for the repository.
-
-        Args:
-            repo_root:
-                Repository root path.
-
-        Returns:
-            Full path to the snapshot JSON file.
-        """
-        normalized_root = str(Path(repo_root).resolve())
-        repo_hash = hashlib.sha256(normalized_root.encode("utf-8")).hexdigest()
-
-        file_name = f"{repo_hash}{self._file_extension}"
-        return self._storage_dir / file_name
+    def _snapshot_path(
+        self,
+        repo_root: str,
+        repo_id: str | None = None,
+    ) -> Path:
+        identity = repo_id or str(Path(repo_root).resolve())
+        repo_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        return self._storage_dir / f"{repo_hash}{self._file_extension}"
 
     def _deserialize_snapshot(self, payload: dict) -> RepoSnapshot:
         """

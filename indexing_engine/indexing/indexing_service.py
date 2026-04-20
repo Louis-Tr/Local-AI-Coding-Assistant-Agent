@@ -44,7 +44,9 @@ class IndexingService:
         self._metadata_store = metadata_store
         self._index_input_builder = index_input_builder or IndexInputBuilder()
 
-    def build(self, extraction_result, output_dir: str, repo_id: str = "repo") -> IndexBuildResult:
+    def build(
+        self, extraction_result, output_dir: str, repo_id: str = "repo"
+    ) -> IndexBuildResult:
         output_path = Path(output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
 

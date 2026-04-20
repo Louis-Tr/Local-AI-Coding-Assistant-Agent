@@ -37,13 +37,13 @@ class MessageType(str, Enum):
     REVIEW = "review"
     ALERT = "alert"
 
+
 class AgentStatus(str, Enum):
     IDLE = "idle"
     WORKING = "working"
     WAITING = "waiting"
     BLOCKED = "blocked"
     OFFLINE = "offline"
-
 
 
 @dataclass(slots=True)
@@ -155,10 +155,13 @@ class SharedState:
     data_contracts: dict[str, DataContract] = field(default_factory=dict)
     tasks: dict[str, TaskSpec] = field(default_factory=dict)
     workflow_definitions: dict[str, WorkflowDefinition] = field(default_factory=dict)
-    implementation_results: dict[str, ImplementationResult] = field(default_factory=dict)
+    implementation_results: dict[str, ImplementationResult] = field(
+        default_factory=dict
+    )
     review_reports: dict[str, ReviewReport] = field(default_factory=dict)
     messages: list[Message] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+
 
 @dataclass(slots=True)
 class Agent:

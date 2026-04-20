@@ -1,4 +1,5 @@
 """Build final retrieval result objects."""
+
 from __future__ import annotations
 
 from ..models import (
@@ -20,7 +21,9 @@ class RetrievalResultBuilder:
     ) -> RetrievalResult:
         chunks = [self._to_retrieved_chunk(candidate) for candidate in candidates]
         stats = self._build_stats(candidates)
-        return RetrievalResult(query=query, intent=intent, candidates=chunks, stats=stats)
+        return RetrievalResult(
+            query=query, intent=intent, candidates=chunks, stats=stats
+        )
 
     def _build_stats(self, candidates: list[RetrievalCandidate]) -> RetrievalStats:
         lexical_hits = sum(1 for c in candidates if c.lexical_score > 0)

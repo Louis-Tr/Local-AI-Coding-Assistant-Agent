@@ -21,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Final
 
-
 UNKNOWN_LANGUAGE: Final[str] = "unknown"
 
 

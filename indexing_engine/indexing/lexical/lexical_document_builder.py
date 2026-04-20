@@ -29,8 +29,12 @@ class LexicalDocumentBuilder:
 
         return documents
 
-    def _build_symbol_doc(self, file_structure, symbol, imports, docs) -> LexicalDocument:
-        related_docs = [d.text for d in docs if getattr(d, "symbol_id", None) == symbol.id]
+    def _build_symbol_doc(
+        self, file_structure, symbol, imports, docs
+    ) -> LexicalDocument:
+        related_docs = [
+            d.text for d in docs if getattr(d, "symbol_id", None) == symbol.id
+        ]
         import_sources = [imp.source for imp in imports]
         title = f"{symbol.kind} {symbol.name}"
         body_parts = [
@@ -79,13 +83,24 @@ class LexicalDocumentBuilder:
             fields=fields,
         )
 
-    def _tokenize_fields(self, title: str, body: str, fields: dict[str, object]) -> list[str]:
-        serial = "\n".join([title, body] + [f"{key}:{value}" for key, value in fields.items()])
+    def _tokenize_fields(
+        self, title: str, body: str, fields: dict[str, object]
+    ) -> list[str]:
+        serial = "\n".join(
+            [title, body] + [f"{key}:{value}" for key, value in fields.items()]
+        )
         return tokenize(serial)
 
     def _infer_language(self, file_path: str) -> str:
         if "." not in file_path:
             return "unknown"
         suffix = file_path.rsplit(".", 1)[-1].lower()
-        mapping = {"py": "python", "ts": "typescript", "tsx": "typescript", "js": "javascript", "jsx": "javascript", "java": "java"}
+        mapping = {
+            "py": "python",
+            "ts": "typescript",
+            "tsx": "typescript",
+            "js": "javascript",
+            "jsx": "javascript",
+            "java": "java",
+        }
         return mapping.get(suffix, suffix)

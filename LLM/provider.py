@@ -221,7 +221,9 @@ class OpenAIProvider(BaseLLMProvider):
 
         input_tokens = getattr(usage, "input_tokens", 0) or 0
         output_tokens = getattr(usage, "output_tokens", 0) or 0
-        total_tokens = getattr(usage, "total_tokens", 0) or (input_tokens + output_tokens)
+        total_tokens = getattr(usage, "total_tokens", 0) or (
+            input_tokens + output_tokens
+        )
 
         return LLMUsage(
             input_tokens=input_tokens,

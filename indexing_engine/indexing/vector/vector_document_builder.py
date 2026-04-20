@@ -14,21 +14,29 @@ class VectorDocumentBuilder:
 
         for file_structure in file_structures:
             chunks = getattr(file_structure, "chunks", [])
-            symbols = {symbol.id: symbol for symbol in getattr(file_structure, "symbols", [])}
+            symbols = {
+                symbol.id: symbol for symbol in getattr(file_structure, "symbols", [])
+            }
 
             for chunk in chunks:
                 if chunk.chunk_type in {"symbol", "subblock", "file_summary_seed"}:
-                    documents.append(self._build_chunk_vector_doc(file_structure, chunk, symbols))
+                    documents.append(
+                        self._build_chunk_vector_doc(file_structure, chunk, symbols)
+                    )
 
         return documents
 
     def _build_symbol_vector_doc(self, file_structure, symbol) -> VectorDocument:
-        text = "\n".join(part for part in [
-            file_structure.file_path,
-            symbol.kind,
-            symbol.name,
-            symbol.signature or "",
-        ] if part)
+        text = "\n".join(
+            part
+            for part in [
+                file_structure.file_path,
+                symbol.kind,
+                symbol.name,
+                symbol.signature or "",
+            ]
+            if part
+        )
         return VectorDocument(
             id=stable_id("vector", file_structure.file_path, symbol.id),
             file_path=file_structure.file_path,
@@ -38,12 +46,18 @@ class VectorDocumentBuilder:
             metadata={"kind": symbol.kind},
         )
 
-    def _build_chunk_vector_doc(self, file_structure, chunk, symbols: dict[str, object]) -> VectorDocument:
-        symbol = symbols.get(chunk.symbol_id) if getattr(chunk, "symbol_id", None) else None
+    def _build_chunk_vector_doc(
+        self, file_structure, chunk, symbols: dict[str, object]
+    ) -> VectorDocument:
+        symbol = (
+            symbols.get(chunk.symbol_id) if getattr(chunk, "symbol_id", None) else None
+        )
         prefix = []
         if symbol is not None:
             prefix.extend([symbol.kind, symbol.name, symbol.signature or ""])
-        text = "\n".join(part for part in [file_structure.file_path, *prefix, chunk.text] if part)
+        text = "\n".join(
+            part for part in [file_structure.file_path, *prefix, chunk.text] if part
+        )
         return VectorDocument(
             id=stable_id("vector", file_structure.file_path, chunk.id),
             file_path=file_structure.file_path,

@@ -5,24 +5,34 @@ def test_optional_full_index_build(simple_repo, tmp_path):
     from indexing_engine.ingestion.repo_scanner import RepoScanner
 
     from indexing_engine.extraction.language_registry import LanguageRegistry
-    from indexing_engine.extraction.parsers.fallback_text_parser import FallbackTextParser
+    from indexing_engine.extraction.parsers.fallback_text_parser import (
+        FallbackTextParser,
+    )
     from indexing_engine.extraction.extractors.symbol_extractor import SymbolExtractor
     from indexing_engine.extraction.extractors.import_extractor import ImportExtractor
     from indexing_engine.extraction.extractors.call_extractor import CallExtractor
-    from indexing_engine.extraction.extractors.inheritance_extractor import InheritanceExtractor
+    from indexing_engine.extraction.extractors.inheritance_extractor import (
+        InheritanceExtractor,
+    )
     from indexing_engine.extraction.extractors.doc_extractor import DocExtractor
     from indexing_engine.extraction.extractors.chunk_builder import ChunkBuilder
     from indexing_engine.extraction.extraction_service import ExtractionService
 
     from indexing_engine.indexing.builders.index_input_builder import IndexInputBuilder
-    from indexing_engine.indexing.lexical.lexical_document_builder import LexicalDocumentBuilder
+    from indexing_engine.indexing.lexical.lexical_document_builder import (
+        LexicalDocumentBuilder,
+    )
     from indexing_engine.indexing.lexical.bm25_index import BM25Index
-    from indexing_engine.indexing.vector.vector_document_builder import VectorDocumentBuilder
+    from indexing_engine.indexing.vector.vector_document_builder import (
+        VectorDocumentBuilder,
+    )
     from indexing_engine.indexing.vector.embedding_provider import EmbeddingProvider
     from indexing_engine.indexing.vector.vector_index import VectorIndex
     from indexing_engine.indexing.graph.graph_builder import GraphBuilder
     from indexing_engine.indexing.graph.graph_store import GraphStore
-    from indexing_engine.indexing.summary.summary_document_builder import SummaryDocumentBuilder
+    from indexing_engine.indexing.summary.summary_document_builder import (
+        SummaryDocumentBuilder,
+    )
     from indexing_engine.indexing.summary.summary_index import SummaryIndex
     from indexing_engine.indexing.metadata.metadata_store import MetadataStore
     from indexing_engine.indexing.indexing_service import IndexingService

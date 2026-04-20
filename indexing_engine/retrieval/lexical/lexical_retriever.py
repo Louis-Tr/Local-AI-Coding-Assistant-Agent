@@ -1,4 +1,5 @@
 """Lexical retrieval adapter."""
+
 from __future__ import annotations
 
 from ..models import RetrievalCandidate, RetrievalQuery

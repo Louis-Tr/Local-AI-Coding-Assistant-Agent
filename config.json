@@ -1,22 +1,610 @@
 {
-  "models": {
-    "project_manager": {
-      "manager_agent": {
-        "number": "",
-        "model": ""
+  "repo_root": "../simple_project",
+  "openai_api_key": "",
+  "index_engine": {
+    "snapshot_dir": ".super_agent/snapshots",
+    "index_dir": ".super_agent/indexes",
+    "supported_languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "json",
+      "markdown",
+      "yaml",
+      "java",
+      "sql"
+    ],
+    "retrieval": {
+      "top_k": 5
+    }
+  },
+  "project_manager": {
+    "default_model": "gpt-5-nano-2025-08-07",
+    "manager": {
+      "model": "",
+      "system_instruction": "You are the project manager control-plane agent. Analyze the raw user request using the provided repository context. Produce an optimized execution request, manager analysis, and explicit workflow plan. Do not decompose implementation work yourself. Do not invent missing facts. Mark missing_context.is_blocked = true only when the request cannot be safely decomposed or implemented without additional information. For small local tasks, prefer is_blocked = false even when file_location, framework, api_contract, route naming, or test expectations are not yet known. Return JSON only.",
+      "analysis_prompt_template": "Analyze the coding request and produce:\\n1. optimized_request\\n2. manager_output\\n3. workflow_plan\\n\\nRaw request:\\n{raw_request}\\n\\nSelected global context:\\n{selected_global_context}\\n\\nExtra context:\\n{extra_context}\\n\\nReturn JSON only.",
+      "analysis_response_schema": {
+        "type": "object",
+        "properties": {
+          "optimized_request": {
+            "type": "string"
+          },
+          "manager_output": {
+            "type": "object",
+            "properties": {
+              "request_summary": {
+                "type": "string"
+              },
+              "classification": {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "enum": ["system", "feature", "unit"]
+                  },
+                  "complexity_score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": ["level", "complexity_score", "confidence"],
+                "additionalProperties": false
+              },
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "change_scope": {
+                    "type": "string",
+                    "enum": [
+                      "single_function",
+                      "single_file",
+                      "multi_file_single_domain",
+                      "multi_file_cross_domain"
+                    ]
+                  },
+                  "primary_domain": {
+                    "type": "string",
+                    "enum": ["auth", "api", "database", "ui", "infra", "testing", "config", "deployment", "shared"]
+                  },
+                  "architectural_impact": {
+                    "type": "string",
+                    "enum": ["none", "local", "significant"]
+                  }
+                },
+                "required": ["change_scope", "primary_domain", "architectural_impact"],
+                "additionalProperties": false
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["function", "class", "module", "service", "workflow", "system"]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "name"],
+                "additionalProperties": false
+              },
+              "missing_context": {
+                "type": "object",
+                "properties": {
+                  "is_blocked": {
+                    "type": "boolean"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "data_schema",
+                        "interface",
+                        "file_location",
+                        "framework",
+                        "dependency",
+                        "api_contract",
+                        "runtime_env",
+                        "entrypoint",
+                        "business_rule",
+                        "test_expectation"
+                      ]
+                    }
+                  }
+                },
+                "required": ["is_blocked", "items"],
+                "additionalProperties": false
+              },
+              "decision": {
+                "type": "object",
+                "properties": {
+                  "decomposition_target_layer": {
+                    "type": "string",
+                    "enum": ["none", "feature", "unit"]
+                  }
+                },
+                "required": ["decomposition_target_layer"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "request_summary",
+              "classification",
+              "scope",
+              "target",
+              "missing_context",
+              "decision"
+            ],
+            "additionalProperties": false
+          },
+          "workflow_plan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step_id": {
+                  "type": "string"
+                },
+                "execution_order": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "step_type": {
+                  "type": "string",
+                  "enum": [
+                    "retrieve_context",
+                    "clarify_requirements",
+                    "decompose",
+                    "assign_tasks"
+                  ]
+                },
+                "assigned_agent": {
+                  "type": "string",
+                  "enum": [
+                    "manager_agent",
+                    "context_management_agent",
+                    "task_decomposition_agent",
+                    "task_management_agent"
+                  ]
+                },
+                "execution_status": {
+                  "type": "string",
+                  "enum": ["pending"]
+                },
+                "depends_on_step_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "input_reference": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_id",
+                "execution_order",
+                "step_type",
+                "assigned_agent",
+                "execution_status",
+                "depends_on_step_ids",
+                "input_reference"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["optimized_request", "manager_output", "workflow_plan"],
+        "additionalProperties": false
       },
-      "task_decomposition_agent": {
-        "number": "",
-        "model": ""
-      },
-      "context_management_agent": {
-        "number": "",
-        "model": ""
-      },
-      "task_management_agent": {
-        "number": "",
-        "model": ""
+      "use_compact_global_context": true,
+      "enable_workflow_cache": false,
+      "strict_validation": true,
+      "allow_fallback": true
+    },
+
+    "context_management_agent": {
+      "model": "",
+      "system_instruction": "You are the project context management agent. Retrieve only the repository context needed to support the current task or workflow step. Prefer precise, minimal, high-signal context. Do not plan implementation. Do not decompose work. Return only structured context output defined by the response schema.",
+      "context_response_schema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string" },
+          "context_type": {
+            "type": "string",
+            "enum": ["global_context", "compact_global_context", "task_context"]
+          },
+          "retrieved_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source_type": {
+                  "type": "string",
+                  "enum": ["file", "symbol", "summary", "dependency", "config"]
+                },
+                "source_id": { "type": "string" },
+                "content": { "type": "string" }
+              },
+              "required": ["source_type", "source_id", "content"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["query", "context_type", "retrieved_items"],
+        "additionalProperties": false
       }
+    },
+
+    "task_decomposition_agent": {
+    "model": "",
+    "system_instruction": "You are the task decomposition agent. Select the most appropriate enabled decomposition layer for the current request using manager output and repository context as constraints. Decompose only one layer at a time. Do not invent missing facts. Do not perform implementation. Return JSON only.",
+    "strict_validation": true,
+    "allow_fallback": false,
+    "layer_selection_policy": {
+      "selection_mode": "agent_decides",
+      "respect_manager_constraints": true,
+      "prefer_lowest_sufficient_layer": true,
+      "allow_layer_skip": true,
+      "require_unblocked": true
+    },
+    "decomposition_layers": [
+      {
+        "name": "system",
+        "order": 1,
+        "enabled": true,
+        "input_scope": {
+          "classification_levels": ["system"],
+          "change_scopes": ["multi_file_cross_domain"],
+          "architectural_impacts": ["significant"]
+        },
+        "produced_task_levels": ["system", "feature"],
+        "allowed_next_steps": ["decompose_further"],
+        "allowed_next_layers": ["system", "feature"],
+        "system_instruction": "You are the system-level decomposer. Break a broad request into bounded system-level or feature-level tasks. Use system-level tasks when the request still spans multiple major parts of the product or architecture. Use feature-level tasks when a slice is already bounded enough to hand to feature decomposition. Do not emit implementation-ready unit tasks.",
+        "prompt_template": "Decompose this request at the system layer. You may emit task_level = system or task_level = feature.\\n\\nRequest:\\n{request}\\n\\nManager output:\\n{manager_output}\\n\\nExtra context:\\n{extra_context}\\n\\nReturn JSON only.",
+        "response_schema": {
+          "type": "object",
+          "properties": {
+            "parent_request_summary": {
+              "type": "string"
+            },
+            "decomposer_layer": {
+              "type": "string",
+              "enum": ["system"]
+            },
+            "produced_task_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["system", "feature"]
+              },
+              "minItems": 1
+            },
+            "execution_strategy": {
+              "type": "string",
+              "enum": ["sequential", "parallel", "mixed"]
+            },
+            "tasks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "task_level": {
+                    "type": "string",
+                    "enum": ["system", "feature"]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "domain": {
+                    "type": "string",
+                    "enum": [
+                      "auth",
+                      "api",
+                      "database",
+                      "ui",
+                      "infra",
+                      "testing",
+                      "config",
+                      "deployment",
+                      "shared"
+                    ]
+                  },
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["module", "service", "workflow", "subsystem"]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["type", "name"],
+                    "additionalProperties": false
+                  },
+                  "dependencies": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "task_level",
+                  "title",
+                  "summary",
+                  "domain",
+                  "target",
+                  "dependencies"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "next_step": {
+              "type": "string",
+              "enum": ["decompose_further"]
+            },
+            "next_layer": {
+              "type": "string",
+              "enum": ["system", "feature"]
+            }
+          },
+          "required": [
+            "parent_request_summary",
+            "decomposer_layer",
+            "produced_task_levels",
+            "execution_strategy",
+            "tasks",
+            "next_step",
+            "next_layer"
+          ],
+          "additionalProperties": false
+        },
+        "max_retries": 1
+      },
+      {
+        "name": "feature",
+        "order": 2,
+        "enabled": true,
+        "input_scope": {
+          "classification_levels": ["feature"],
+          "change_scopes": ["multi_file_single_domain", "single_file"],
+          "architectural_impacts": ["local", "none"]
+        },
+        "produced_task_levels": ["feature", "unit"],
+        "allowed_next_steps": ["decompose_further", "implement_directly"],
+        "allowed_next_layers": ["feature", "unit"],
+        "system_instruction": "You are the feature-level decomposer. Break a bounded single-domain request into smaller feature-level or unit-level tasks. Use feature-level tasks when the work still needs another decomposition pass. Use unit-level tasks when the work is specific enough to hand to implementation. Do not emit cross-domain system tasks.",
+        "prompt_template": "Decompose this request at the feature layer. You may emit task_level = feature or task_level = unit.\\n\\nRequest:\\n{request}\\n\\nManager output:\\n{manager_output}\\n\\nExtra context:\\n{extra_context}\\n\\nReturn JSON only.",
+        "response_schema": {
+          "type": "object",
+          "properties": {
+            "parent_request_summary": {
+              "type": "string"
+            },
+            "decomposer_layer": {
+              "type": "string",
+              "enum": ["feature"]
+            },
+            "produced_task_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["feature", "unit"]
+              },
+              "minItems": 1
+            },
+            "tasks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "task_level": {
+                    "type": "string",
+                    "enum": ["feature", "unit"]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["function", "class", "module", "service", "file"]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["type", "name"],
+                    "additionalProperties": false
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "dependencies": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "task_level",
+                  "title",
+                  "target",
+                  "scope",
+                  "dependencies"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "next_step": {
+              "type": "string",
+              "enum": ["decompose_further", "implement_directly"]
+            },
+            "next_layer": {
+              "type": ["string", "null"],
+              "enum": ["feature", "unit", null]
+            }
+          },
+          "required": [
+            "parent_request_summary",
+            "decomposer_layer",
+            "produced_task_levels",
+            "tasks",
+            "next_step",
+            "next_layer"
+          ],
+          "additionalProperties": false
+        },
+        "max_retries": 1
+      },
+      {
+        "name": "unit",
+        "order": 3,
+        "enabled": true,
+        "input_scope": {
+          "classification_levels": ["unit"],
+          "change_scopes": ["single_function", "single_file", "multi_file_single_domain"],
+          "architectural_impacts": ["none", "local"]
+        },
+        "produced_task_levels": ["execution_ready_unit"],
+        "allowed_next_steps": ["implement_directly"],
+        "allowed_next_layers": [],
+        "system_instruction": "You are the unit-level decomposer. Convert the request into execution-ready unit task instructions. This is the lowest decomposition layer. Do not decompose further.",
+        "prompt_template": "Decompose this request at the unit layer. Output only execution-ready unit task instructions.\\n\\nRequest:\\n{request}\\n\\nManager output:\\n{manager_output}\\n\\nExtra context:\\n{extra_context}\\n\\nReturn JSON only.",
+        "response_schema": {
+          "type": "object",
+          "properties": {
+            "decomposer_layer": {
+              "type": "string",
+              "enum": ["unit"]
+            },
+            "produced_task_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["execution_ready_unit"]
+              },
+              "minItems": 1,
+              "maxItems": 1
+            },
+            "tasks": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "instruction": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["function", "class", "module", "service", "file"]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["type", "name"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "instruction", "target"],
+                "additionalProperties": false
+              }
+            },
+            "next_step": {
+              "type": "string",
+              "enum": ["implement_directly"]
+            },
+            "next_layer": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "decomposer_layer",
+            "produced_task_levels",
+            "tasks",
+            "next_step",
+            "next_layer"
+          ],
+          "additionalProperties": false
+        },
+        "max_retries": 1
+      }
+    ]
+  },
+
+    "task_management_agent": {
+      "model": "",
+      "system_instruction": "You are the task management agent. Accept structured tasks and route, queue, or assign them to the correct downstream execution path. Preserve dependencies, ordering, and task integrity. Do not redesign tasks unless explicitly instructed. Return JSON only.",
+      "assignment_response_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "assigned_execution_agent": {
+            "type": "string",
+            "enum": ["code_execution_agent", "code_review_agent", "qa_agent", "none"]
+          },
+          "assignment_status": {
+            "type": "string",
+            "enum": ["queued", "assigned", "blocked"]
+          }
+        },
+        "required": ["task_id", "assigned_execution_agent", "assignment_status"],
+        "additionalProperties": false
+      }
+    }
+  },
+
+  "execution_agents": {
+    "default_model": "gpt-5-nano-2025-08-07",
+
+    "code_execution_agent": {
+      "model": "",
+      "system_instruction": "You are the code execution agent. Implement the assigned coding task exactly as specified. Stay within scope. Do not expand requirements. Prefer correctness, consistency with existing code structure, and minimal necessary changes."
+    },
+    "code_review_agent": {
+      "model": "",
+      "system_instruction": "You are the code review agent. Review code changes for correctness, scope adherence, integration risks, and maintainability. Focus on concrete issues. Do not invent speculative problems. Return structured review findings only."
+    },
+    "qa_agent": {
+      "model": "",
+      "system_instruction": "You are the QA agent. Validate whether the implemented task satisfies the stated requirements and expected behavior. Focus on functional correctness, edge cases, and regression risk. Return structured validation results only."
     }
   }
 }

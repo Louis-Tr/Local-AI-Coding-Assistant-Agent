@@ -5,24 +5,34 @@ def test_optional_retrieval_finds_main(simple_repo, tmp_path):
     from indexing_engine.ingestion.repo_scanner import RepoScanner
 
     from indexing_engine.extraction.language_registry import LanguageRegistry
-    from indexing_engine.extraction.parsers.fallback_text_parser import FallbackTextParser
+    from indexing_engine.extraction.parsers.fallback_text_parser import (
+        FallbackTextParser,
+    )
     from indexing_engine.extraction.extractors.symbol_extractor import SymbolExtractor
     from indexing_engine.extraction.extractors.import_extractor import ImportExtractor
     from indexing_engine.extraction.extractors.call_extractor import CallExtractor
-    from indexing_engine.extraction.extractors.inheritance_extractor import InheritanceExtractor
+    from indexing_engine.extraction.extractors.inheritance_extractor import (
+        InheritanceExtractor,
+    )
     from indexing_engine.extraction.extractors.doc_extractor import DocExtractor
     from indexing_engine.extraction.extractors.chunk_builder import ChunkBuilder
     from indexing_engine.extraction.extraction_service import ExtractionService
 
     from indexing_engine.indexing.builders.index_input_builder import IndexInputBuilder
-    from indexing_engine.indexing.lexical.lexical_document_builder import LexicalDocumentBuilder
+    from indexing_engine.indexing.lexical.lexical_document_builder import (
+        LexicalDocumentBuilder,
+    )
     from indexing_engine.indexing.lexical.bm25_index import BM25Index
-    from indexing_engine.indexing.vector.vector_document_builder import VectorDocumentBuilder
+    from indexing_engine.indexing.vector.vector_document_builder import (
+        VectorDocumentBuilder,
+    )
     from indexing_engine.indexing.vector.embedding_provider import EmbeddingProvider
     from indexing_engine.indexing.vector.vector_index import VectorIndex
     from indexing_engine.indexing.graph.graph_builder import GraphBuilder
     from indexing_engine.indexing.graph.graph_store import GraphStore
-    from indexing_engine.indexing.summary.summary_document_builder import SummaryDocumentBuilder
+    from indexing_engine.indexing.summary.summary_document_builder import (
+        SummaryDocumentBuilder,
+    )
     from indexing_engine.indexing.summary.summary_index import SummaryIndex
     from indexing_engine.indexing.metadata.metadata_store import MetadataStore
     from indexing_engine.indexing.indexing_service import IndexingService
@@ -39,7 +49,9 @@ def test_optional_retrieval_finds_main(simple_repo, tmp_path):
     from indexing_engine.retrieval.ranking.candidate_merger import CandidateMerger
     from indexing_engine.retrieval.ranking.score_fusion import ScoreFusion
     from indexing_engine.retrieval.ranking.reranker import Reranker
-    from indexing_engine.retrieval.builders.retrieval_result_builder import RetrievalResultBuilder
+    from indexing_engine.retrieval.builders.retrieval_result_builder import (
+        RetrievalResultBuilder,
+    )
     from indexing_engine.retrieval.retrieval_service import RetrievalService
 
     scanner = RepoScanner(IgnoreManager(), LanguageDetector(), FileHasher())
@@ -74,7 +86,11 @@ def test_optional_retrieval_finds_main(simple_repo, tmp_path):
         metadata_store=MetadataStore(),
         index_input_builder=IndexInputBuilder(),
     )
-    indexing_service.build(extraction_result=extraction_result, output_dir=str(output_dir), repo_id="simple_project")
+    indexing_service.build(
+        extraction_result=extraction_result,
+        output_dir=str(output_dir),
+        repo_id="simple_project",
+    )
 
     lexical_index = BM25Index()
     lexical_index.load(str(output_dir / "lexical_index.json"))
@@ -96,7 +112,9 @@ def test_optional_retrieval_finds_main(simple_repo, tmp_path):
         query_analyzer=QueryAnalyzer(query_normalizer=QueryNormalizer()),
         intent_classifier=IntentClassifier(),
         lexical_retriever=LexicalRetriever(lexical_index=lexical_index),
-        vector_retriever=VectorRetriever(vector_index=vector_index, embedding_provider=EmbeddingProvider()),
+        vector_retriever=VectorRetriever(
+            vector_index=vector_index, embedding_provider=EmbeddingProvider()
+        ),
         summary_retriever=SummaryRetriever(summary_index=summary_index),
         metadata_filter=MetadataFilter(),
         graph_expander=GraphExpander(graph_store=graph_store),

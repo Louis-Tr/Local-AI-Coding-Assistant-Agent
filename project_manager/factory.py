@@ -15,7 +15,6 @@ from project_manager.manager_agent import ManagerAgent
 from project_manager.task_decomposition_agent import TaskDecompositionAgent
 from project_manager.task_management_agent import TaskManagementAgent
 
-
 logger = logging.getLogger(__name__)
 
 

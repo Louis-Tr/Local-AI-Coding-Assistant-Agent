@@ -11,6 +11,8 @@ def truncate_text(text: str, max_tokens: int, strategy: str = "tail") -> str:
 
     if strategy == "middle":
         half = max_tokens // 2
-        return " ".join(words[:half] + ["..."] + words[-max(1, max_tokens - half - 1):])
+        return " ".join(
+            words[:half] + ["..."] + words[-max(1, max_tokens - half - 1) :]
+        )
 
     return " ".join(words[-max_tokens:])

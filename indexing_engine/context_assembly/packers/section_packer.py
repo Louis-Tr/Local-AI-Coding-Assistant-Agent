@@ -14,7 +14,9 @@ class SectionPacker:
             items = []
             for item in section.items:
                 text = f"## {name}\n\n{item.text}"
-                items.append(replace(item, text=text, token_count=max(1, len(text.split()))))
+                items.append(
+                    replace(item, text=text, token_count=max(1, len(text.split())))
+                )
 
             packed.append(
                 ContextSection(

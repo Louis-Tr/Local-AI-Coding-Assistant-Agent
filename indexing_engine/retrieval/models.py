@@ -1,4 +1,5 @@
 """Data models for the retrieval layer."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

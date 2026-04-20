@@ -29,7 +29,9 @@ class VectorIndex:
         documents = [VectorDocument(**item) for item in payload.get("documents", [])]
         self.index(documents)
 
-    def search(self, query_embedding: list[float], limit: int = 10) -> list[tuple[str, float]]:
+    def search(
+        self, query_embedding: list[float], limit: int = 10
+    ) -> list[tuple[str, float]]:
         scored: list[tuple[str, float]] = []
         for doc in self._documents.values():
             score = cosine_similarity(query_embedding, doc.embedding or [])

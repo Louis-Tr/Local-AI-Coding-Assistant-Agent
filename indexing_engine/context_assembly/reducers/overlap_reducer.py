@@ -15,7 +15,9 @@ class OverlapReducer:
                 existing_words = set(existing.text.split())
                 if not item_words or not existing_words:
                     continue
-                overlap = len(item_words & existing_words) / max(1, min(len(item_words), len(existing_words)))
+                overlap = len(item_words & existing_words) / max(
+                    1, min(len(item_words), len(existing_words))
+                )
                 if overlap >= 0.8:
                     should_keep = False
                     break

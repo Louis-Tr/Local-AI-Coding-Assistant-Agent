@@ -74,7 +74,9 @@ class BM25Index:
             idf = math.log(1 + (num_docs - df + 0.5) / (df + 0.5))
             for doc_id, freq in postings.items():
                 doc_len = self._doc_len[doc_id]
-                denom = freq + self._k1 * (1 - self._b + self._b * (doc_len / (self._avg_doc_len or 1.0)))
+                denom = freq + self._k1 * (
+                    1 - self._b + self._b * (doc_len / (self._avg_doc_len or 1.0))
+                )
                 score = idf * ((freq * (self._k1 + 1)) / denom)
                 scores[doc_id] += score
 

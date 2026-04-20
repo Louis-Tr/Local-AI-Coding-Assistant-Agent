@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from indexing_engine.context_assembly.assembly_service import AssemblyService
-from indexing_engine.engine.config import EngineConfig, EngineConfigLoader
+from indexing_engine.engine.config import EngineConfig
 from indexing_engine.extraction.extraction_service import ExtractionService
 from indexing_engine.extraction.extractors.call_extractor import CallExtractor
 from indexing_engine.extraction.extractors.chunk_builder import ChunkBuilder
 from indexing_engine.extraction.extractors.doc_extractor import DocExtractor
 from indexing_engine.extraction.extractors.import_extractor import ImportExtractor
-from indexing_engine.extraction.extractors.inheritance_extractor import InheritanceExtractor
+from indexing_engine.extraction.extractors.inheritance_extractor import (
+    InheritanceExtractor,
+)
 from indexing_engine.extraction.extractors.symbol_extractor import SymbolExtractor
 from indexing_engine.extraction.language_registry import LanguageRegistry
 from indexing_engine.extraction.parsers.fallback_text_parser import FallbackTextParser
@@ -19,12 +20,18 @@ from indexing_engine.indexing.graph.graph_builder import GraphBuilder
 from indexing_engine.indexing.graph.graph_store import GraphStore
 from indexing_engine.indexing.indexing_service import IndexingService
 from indexing_engine.indexing.lexical.bm25_index import BM25Index
-from indexing_engine.indexing.lexical.lexical_document_builder import LexicalDocumentBuilder
+from indexing_engine.indexing.lexical.lexical_document_builder import (
+    LexicalDocumentBuilder,
+)
 from indexing_engine.indexing.metadata.metadata_store import MetadataStore
-from indexing_engine.indexing.summary.summary_document_builder import SummaryDocumentBuilder
+from indexing_engine.indexing.summary.summary_document_builder import (
+    SummaryDocumentBuilder,
+)
 from indexing_engine.indexing.summary.summary_index import SummaryIndex
 from indexing_engine.indexing.vector.embedding_provider import EmbeddingProvider
-from indexing_engine.indexing.vector.vector_document_builder import VectorDocumentBuilder
+from indexing_engine.indexing.vector.vector_document_builder import (
+    VectorDocumentBuilder,
+)
 from indexing_engine.indexing.vector.vector_index import VectorIndex
 from indexing_engine.ingestion.change_detector import ChangeDetector
 from indexing_engine.ingestion.file_hasher import FileHasher
@@ -33,7 +40,9 @@ from indexing_engine.ingestion.ingestion_service import IngestionService
 from indexing_engine.ingestion.language_detector import LanguageDetector
 from indexing_engine.ingestion.repo_scanner import RepoScanner
 from indexing_engine.ingestion.snapshot_store import JsonSnapshotStore
-from indexing_engine.retrieval.builders.retrieval_result_builder import RetrievalResultBuilder
+from indexing_engine.retrieval.builders.retrieval_result_builder import (
+    RetrievalResultBuilder,
+)
 from indexing_engine.retrieval.filters.metadata_filter import MetadataFilter
 from indexing_engine.retrieval.graph.graph_expander import GraphExpander
 from indexing_engine.retrieval.lexical.lexical_retriever import LexicalRetriever
@@ -47,7 +56,6 @@ from indexing_engine.retrieval.retrieval_config import RetrievalConfig
 from indexing_engine.retrieval.retrieval_service import RetrievalService
 from indexing_engine.retrieval.summary.summary_retriever import SummaryRetriever
 from indexing_engine.retrieval.vector.vector_retriever import VectorRetriever
-
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +71,8 @@ class IndexEngine:
         self._assembly_service = AssemblyService()
 
     @classmethod
-    def from_config_dict(cls, payload: dict[str, Any]) -> "IndexEngine":
-        config = EngineConfigLoader().load(payload)
+    def from_config_dict(cls, payload: EngineConfig) -> "IndexEngine":
+        config = payload
         return cls(config)
 
     @property
@@ -215,7 +223,9 @@ class IndexEngine:
             getattr(getattr(retrieval_result, "query", None), "raw_text", None),
         )
         raw_query = getattr(getattr(retrieval_result, "query", None), "raw_text", "")
-        intent_name = getattr(getattr(retrieval_result, "intent", None), "name", "implementation")
+        intent_name = getattr(
+            getattr(retrieval_result, "intent", None), "name", "implementation"
+        )
 
         return self._assembly_service.assemble_from_candidates(
             retrieval_result=retrieval_result,

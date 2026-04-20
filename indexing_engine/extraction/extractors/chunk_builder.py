@@ -30,7 +30,9 @@ class ChunkBuilder:
         symbol: SymbolRecord,
         docs: list[DocRecord],
     ) -> StructureChunk:
-        text = get_line_range_text(parsed_file.source_text, symbol.start_line, symbol.end_line)
+        text = get_line_range_text(
+            parsed_file.source_text, symbol.start_line, symbol.end_line
+        )
         related_docs = [d.text for d in docs if d.symbol_id == symbol.id]
         if related_docs:
             text = "\n".join(related_docs) + "\n\n" + text
@@ -61,7 +63,9 @@ class ChunkBuilder:
                 file_path=parsed_file.path,
                 symbol_id=symbol.id,
                 chunk_type="subblock",
-                text=get_line_range_text(parsed_file.source_text, symbol.start_line, mid),
+                text=get_line_range_text(
+                    parsed_file.source_text, symbol.start_line, mid
+                ),
                 start_line=symbol.start_line,
                 end_line=mid,
             ),
@@ -70,7 +74,9 @@ class ChunkBuilder:
                 file_path=parsed_file.path,
                 symbol_id=symbol.id,
                 chunk_type="subblock",
-                text=get_line_range_text(parsed_file.source_text, mid + 1, symbol.end_line),
+                text=get_line_range_text(
+                    parsed_file.source_text, mid + 1, symbol.end_line
+                ),
                 start_line=mid + 1,
                 end_line=symbol.end_line,
             ),

@@ -1,11 +1,14 @@
 """Fuse scores across retrieval sources."""
+
 from __future__ import annotations
 
 from ..models import RetrievalCandidate
 
 
 class ScoreFusion:
-    def fuse(self, candidates: list[RetrievalCandidate], config) -> list[RetrievalCandidate]:
+    def fuse(
+        self, candidates: list[RetrievalCandidate], config
+    ) -> list[RetrievalCandidate]:
         for candidate in candidates:
             metadata_boost = 0.05 if candidate.metadata.get("exact_match") else 0.0
             candidate.final_score = (

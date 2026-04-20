@@ -1,4 +1,5 @@
 """Expand candidates through graph neighbors."""
+
 from __future__ import annotations
 
 from ..models import RetrievalCandidate
@@ -24,7 +25,9 @@ class GraphExpander:
                         id=node.id,
                         source_type="graph",
                         file_path=node.file_path,
-                        symbol_id=node.metadata.get("symbol_id") if node.metadata else None,
+                        symbol_id=(
+                            node.metadata.get("symbol_id") if node.metadata else None
+                        ),
                         text=node.name,
                         lexical_score=0.0,
                         vector_score=0.0,

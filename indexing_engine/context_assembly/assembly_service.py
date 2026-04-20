@@ -63,7 +63,9 @@ class AssemblyService:
         self._bundle_builder = bundle_builder or ContextBundleBuilder()
         self._prompt_context_builder = prompt_context_builder or PromptContextBuilder()
 
-    def assemble(self, retrieval_result, raw_query: str, intent: str) -> ContextAssemblyResult:
+    def assemble(
+        self, retrieval_result, raw_query: str, intent: str
+    ) -> ContextAssemblyResult:
         query = AssemblyQuery(
             raw_query=raw_query,
             intent=intent,
@@ -90,8 +92,12 @@ class AssemblyService:
         neighbor_items = [item for item in neighbor_items if item.id in kept_by_id]
         summary_items = [item for item in summary_items if item.id in kept_by_id]
 
-        organized_neighbors = self._dependency_organizer.organize(primary_items, neighbor_items)
-        sections = self._section_organizer.organize(primary_items, organized_neighbors, summary_items)
+        organized_neighbors = self._dependency_organizer.organize(
+            primary_items, neighbor_items
+        )
+        sections = self._section_organizer.organize(
+            primary_items, organized_neighbors, summary_items
+        )
 
         packed_primary = self._chunk_packer.pack(primary_items)
         packed_neighbors = self._chunk_packer.pack(organized_neighbors)
@@ -108,7 +114,11 @@ class AssemblyService:
         )
         prompt_context = self._prompt_context_builder.build(bundle)
 
-        selected_count = len(bundle.primary_items) + len(bundle.neighbor_items) + len(bundle.summary_items)
+        selected_count = (
+            len(bundle.primary_items)
+            + len(bundle.neighbor_items)
+            + len(bundle.summary_items)
+        )
         stats = ContextAssemblyStats(
             input_candidates=len(getattr(retrieval_result, "candidates", [])),
             selected_items=selected_count,
@@ -123,12 +133,12 @@ class AssemblyService:
         )
 
     def assemble_from_candidates(
-            self,
-            *,
-            retrieval_result: Any,
-            selected_candidates: list[Any],
-            raw_query: str,
-            intent: str,
+        self,
+        *,
+        retrieval_result: Any,
+        selected_candidates: list[Any],
+        raw_query: str,
+        intent: str,
     ):
         """
         Assemble context from an explicit candidate subset instead of
@@ -151,10 +161,10 @@ class AssemblyService:
         )
 
     def _clone_retrieval_result_with_candidates(
-            self,
-            *,
-            retrieval_result: Any,
-            candidates: list[Any],
+        self,
+        *,
+        retrieval_result: Any,
+        candidates: list[Any],
     ):
         """
         Best-effort shallow clone of RetrievalResult while replacing candidates.

@@ -74,5 +74,4 @@ class GraphStore:
     def get_node(self, node_id: str):
         return self._nodes.get(node_id)
 
-    def get_neighbors(self, node_id: str, depth: int = 1):
-        ...
+    def get_neighbors(self, node_id: str, depth: int = 1): ...

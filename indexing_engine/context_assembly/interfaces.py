@@ -26,17 +26,23 @@ class BudgetPlannerProtocol(Protocol):
 
 @runtime_checkable
 class PrimarySelectorProtocol(Protocol):
-    def select(self, retrieval_result, budget_plan: BudgetPlan) -> list[ContextItem]: ...
+    def select(
+        self, retrieval_result, budget_plan: BudgetPlan
+    ) -> list[ContextItem]: ...
 
 
 @runtime_checkable
 class NeighborSelectorProtocol(Protocol):
-    def select(self, retrieval_result, budget_plan: BudgetPlan) -> list[ContextItem]: ...
+    def select(
+        self, retrieval_result, budget_plan: BudgetPlan
+    ) -> list[ContextItem]: ...
 
 
 @runtime_checkable
 class SummarySelectorProtocol(Protocol):
-    def select(self, retrieval_result, budget_plan: BudgetPlan) -> list[ContextItem]: ...
+    def select(
+        self, retrieval_result, budget_plan: BudgetPlan
+    ) -> list[ContextItem]: ...
 
 
 @runtime_checkable
@@ -51,12 +57,16 @@ class OverlapReducerProtocol(Protocol):
 
 @runtime_checkable
 class ContextCompressorProtocol(Protocol):
-    def compress(self, items: list[ContextItem], budget_plan: BudgetPlan) -> list[ContextItem]: ...
+    def compress(
+        self, items: list[ContextItem], budget_plan: BudgetPlan
+    ) -> list[ContextItem]: ...
 
 
 @runtime_checkable
 class DependencyOrganizerProtocol(Protocol):
-    def organize(self, primary: list[ContextItem], neighbors: list[ContextItem]) -> list[ContextItem]: ...
+    def organize(
+        self, primary: list[ContextItem], neighbors: list[ContextItem]
+    ) -> list[ContextItem]: ...
 
 
 @runtime_checkable

@@ -8,7 +8,9 @@ from ..models import GraphEdge, GraphNode
 
 
 class GraphBuilder:
-    def build(self, file_structures: list[object]) -> tuple[list[GraphNode], list[GraphEdge]]:
+    def build(
+        self, file_structures: list[object]
+    ) -> tuple[list[GraphNode], list[GraphEdge]]:
         nodes: list[GraphNode] = []
         edges: list[GraphEdge] = []
 
@@ -98,7 +100,9 @@ class GraphBuilder:
                 )
         return edges
 
-    def _build_inheritance_edges(self, file_structures: list[object]) -> list[GraphEdge]:
+    def _build_inheritance_edges(
+        self, file_structures: list[object]
+    ) -> list[GraphEdge]:
         edges: list[GraphEdge] = []
         for file_structure in file_structures:
             for item in getattr(file_structure, "inheritances", []):

@@ -19,7 +19,6 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.main import bootstrap_app
 from project_manager.task_decomposition_agent import TaskScopeSize
 
-
 st.set_page_config(
     page_title="Project Manager Live UI",
     page_icon="🧠",

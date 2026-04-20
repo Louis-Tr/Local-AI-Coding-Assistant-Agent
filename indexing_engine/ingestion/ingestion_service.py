@@ -60,7 +60,11 @@ class IngestionService:
         self._snapshot_store = snapshot_store
         self._change_detector = change_detector
 
-    def run(self, repo_root: str) -> IngestionResult:
+    def run(
+        self,
+        repo_root: str,
+        repo_id: str | None = None,
+    ) -> IngestionResult:
         """
         Run the full ingestion pipeline for the given repository.
 
@@ -78,8 +82,19 @@ class IngestionService:
         Returns:
             Final IngestionResult for the current repository state.
         """
-        previous_snapshot = self._snapshot_store.load(repo_root)
-        current_files = self._repo_scanner.scan(repo_root)
+        previous_snapshot = self._snapshot_store.load(repo_root, repo_id=repo_id)
+
+        previous_files_by_path = None
+        if previous_snapshot is not None:
+            previous_files_by_path = {
+                file_record.path: file_record for file_record in previous_snapshot.files
+            }
+
+        current_files = self._repo_scanner.scan(
+            repo_root,
+            previous_files_by_path=previous_files_by_path,
+        )
+
         changes = self._change_detector.detect(previous_snapshot, current_files)
 
         scanned_at = self._utc_now_iso()
@@ -90,7 +105,7 @@ class IngestionService:
             files=current_files,
         )
 
-        self._snapshot_store.save(current_snapshot)
+        self._snapshot_store.save(current_snapshot, repo_id=repo_id)
 
         return IngestionResult(
             repo_root=repo_root,

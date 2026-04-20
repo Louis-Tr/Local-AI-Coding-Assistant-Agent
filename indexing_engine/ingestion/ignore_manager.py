@@ -28,6 +28,7 @@ from .constants import (
     IGNORED_FILE_EXTENSIONS,
     IGNORED_FILE_PREFIXES,
     IGNORED_FILE_SUFFIXES,
+    ALLOWED_HIDDEN_FILE_NAMES,
 )
 from .interfaces import IgnoreManagerProtocol
 
@@ -81,7 +82,8 @@ class IgnoreManager(IgnoreManagerProtocol):
             name.casefold() for name in (ignored_dir_names or IGNORED_DIR_NAMES)
         }
         self._ignored_file_extensions = {
-            ext.casefold() for ext in (ignored_file_extensions or IGNORED_FILE_EXTENSIONS)
+            ext.casefold()
+            for ext in (ignored_file_extensions or IGNORED_FILE_EXTENSIONS)
         }
         self._ignored_exact_file_names = {
             name.casefold()
@@ -223,6 +225,9 @@ class IgnoreManager(IgnoreManagerProtocol):
             True if the file looks hidden or temporary.
         """
         name = path.name
+
+        if name in ALLOWED_HIDDEN_FILE_NAMES:
+            return False
 
         if name in {".", ".."}:
             return True

@@ -1,3 +1,3 @@
-from .engine import EngineConfig, EngineConfigLoader, IndexEngine
+from .engine import EngineConfig, IndexEngine
 
-__all__ = ["EngineConfig", "EngineConfigLoader", "IndexEngine"]
+__all__ = ["EngineConfig", "IndexEngine"]

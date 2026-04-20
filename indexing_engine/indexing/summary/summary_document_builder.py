@@ -13,7 +13,10 @@ from ..utils.hashing import stable_id
 class SummaryDocumentBuilder:
     def build(self, file_structures: list[object]) -> list[SummaryDocument]:
         docs: list[SummaryDocument] = []
-        docs.extend(self._build_file_summary(file_structure) for file_structure in file_structures)
+        docs.extend(
+            self._build_file_summary(file_structure)
+            for file_structure in file_structures
+        )
         docs.extend(self._build_module_summary(file_structures))
         return docs
 
@@ -36,10 +39,16 @@ class SummaryDocumentBuilder:
             text=text,
         )
 
-    def _build_module_summary(self, file_structures: list[object]) -> list[SummaryDocument]:
+    def _build_module_summary(
+        self, file_structures: list[object]
+    ) -> list[SummaryDocument]:
         grouped: dict[str, list[object]] = defaultdict(list)
         for file_structure in file_structures:
-            module = file_structure.file_path.rsplit("/", 1)[0] if "/" in file_structure.file_path else "."
+            module = (
+                file_structure.file_path.rsplit("/", 1)[0]
+                if "/" in file_structure.file_path
+                else "."
+            )
             grouped[module].append(file_structure)
 
         docs: list[SummaryDocument] = []

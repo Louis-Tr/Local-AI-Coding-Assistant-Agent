@@ -21,6 +21,8 @@ Non-responsibilities:
 
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
 
 from .interfaces import (
@@ -29,6 +31,8 @@ from .interfaces import (
     LanguageDetectorProtocol,
 )
 from .models import FileRecord
+
+logger = logging.getLogger(__name__)
 
 
 class RepoScanner:
@@ -66,7 +70,11 @@ class RepoScanner:
         self._language_detector = language_detector
         self._file_hasher = file_hasher
 
-    def scan(self, repo_root: str) -> list[FileRecord]:
+    def scan(
+        self,
+        repo_root: str,
+        previous_files_by_path: dict[str, FileRecord] | None = None,
+    ) -> list[FileRecord]:
         """
         Scan the repository and return normalized file records.
 
@@ -98,7 +106,22 @@ class RepoScanner:
             if not self._language_detector.is_supported(file_path):
                 continue
 
-            records.append(self._build_file_record(file_path, repo_root_path))
+            previous_record = None
+            if previous_files_by_path is not None:
+                relative_path = file_path.relative_to(repo_root_path).as_posix()
+                previous_record = previous_files_by_path.get(relative_path)
+
+            try:
+                record = self._build_file_record(
+                    file_path, repo_root_path, previous_record
+                )
+            except OSError as exc:
+                logger.warning("Skipping unreadable file %s: %s", file_path, exc)
+                continue
+
+            records.append(
+                self._build_file_record(file_path, repo_root_path, previous_record)
+            )
 
         records.sort(key=lambda record: record.path)
         return records
@@ -120,47 +143,58 @@ class RepoScanner:
         """
         candidates: list[Path] = []
 
-        for path in repo_root.rglob("*"):
-            if path.is_dir():
-                continue
+        for root, dirnames, filenames in os.walk(repo_root, topdown=True):
+            root_path = Path(root)
 
-            if self._ignore_manager.should_ignore(path, repo_root):
-                continue
+            dirnames[:] = [
+                dirname
+                for dirname in dirnames
+                if not self._ignore_manager.should_ignore(
+                    root_path / dirname, repo_root
+                )
+            ]
 
-            candidates.append(path)
+            for filename in filenames:
+                path = root_path / filename
+                if self._ignore_manager.should_ignore(path, repo_root):
+                    continue
+                candidates.append(path)
 
         return candidates
 
-    def _build_file_record(self, path: Path, repo_root: Path) -> FileRecord:
-        """
-        Build a normalized FileRecord from a file path.
-
-        Args:
-            path:
-                Absolute file path.
-
-            repo_root:
-                Absolute repository root path.
-
-        Returns:
-            A normalized FileRecord instance.
-        """
+    def _build_file_record(
+        self,
+        path: Path,
+        repo_root: Path,
+        previous_record: FileRecord | None = None,
+    ) -> FileRecord:
         stat_result = path.stat()
 
         relative_path = path.relative_to(repo_root).as_posix()
         absolute_path = str(path.resolve())
         extension = path.suffix.casefold()
         language = self._language_detector.detect(path)
-        file_hash = self._file_hasher.hash_file(path)
+
+        size = stat_result.st_size
+        last_modified_ms = int(stat_result.st_mtime * 1000)
+
+        if (
+            previous_record is not None
+            and previous_record.size == size
+            and previous_record.last_modified_ms == last_modified_ms
+        ):
+            file_hash = previous_record.hash
+        else:
+            file_hash = self._file_hasher.hash_file(path)
 
         return FileRecord(
             path=relative_path,
             absolute_path=absolute_path,
             extension=extension,
             language=language,
-            size=stat_result.st_size,
+            size=size,
             hash=file_hash,
-            last_modified_ms=int(stat_result.st_mtime * 1000),
+            last_modified_ms=last_modified_ms,
         )
 
 

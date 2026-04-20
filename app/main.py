@@ -84,6 +84,7 @@ def build_index_engine(
     )
     return IndexEngine(config=config)
 
+
 def build_project_manager_llm_clients(
     *,
     openai_api_key: str | None,
@@ -251,7 +252,6 @@ def bootstrap_app(config_path: str | Path) -> dict[str, Any]:
         repo_root=repo_root,
         index_engine_config=index_engine_config,
     )
-
 
     manager = build_manager_from_config(
         repo_root=repo_root,

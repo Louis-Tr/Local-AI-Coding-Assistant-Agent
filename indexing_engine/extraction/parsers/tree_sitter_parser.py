@@ -41,7 +41,9 @@ class TreeSitterParser(BaseParser):
     def _get_language(self, language: str):
         loader = self._grammar_loaders.get(language.casefold())
         if loader is None:
-            raise ValueError(f"no tree-sitter grammar loader registered for: {language}")
+            raise ValueError(
+                f"no tree-sitter grammar loader registered for: {language}"
+            )
         return loader()
 
     def _build_tree(self, source_text: str, language: str):

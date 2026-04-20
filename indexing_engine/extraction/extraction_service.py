@@ -39,7 +39,9 @@ class ExtractionService:
         self._file_structure_builder = file_structure_builder or FileStructureBuilder()
 
     def run(self, file_records: list) -> ExtractionResult:
-        file_structures = [self._extract_file(file_record) for file_record in file_records]
+        file_structures = [
+            self._extract_file(file_record) for file_record in file_records
+        ]
 
         return ExtractionResult(
             files=file_structures,

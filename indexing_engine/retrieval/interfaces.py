@@ -1,4 +1,5 @@
 """Protocols for the retrieval layer."""
+
 from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
@@ -18,32 +19,44 @@ class IntentClassifierProtocol(Protocol):
 
 @runtime_checkable
 class QueryAnalyzerProtocol(Protocol):
-    def analyze(self, raw_text: str, top_k: int, filters: dict | None = None) -> RetrievalQuery: ...
+    def analyze(
+        self, raw_text: str, top_k: int, filters: dict | None = None
+    ) -> RetrievalQuery: ...
 
 
 @runtime_checkable
 class LexicalRetrieverProtocol(Protocol):
-    def retrieve(self, query: RetrievalQuery, top_k: int) -> list[RetrievalCandidate]: ...
+    def retrieve(
+        self, query: RetrievalQuery, top_k: int
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class VectorRetrieverProtocol(Protocol):
-    def retrieve(self, query: RetrievalQuery, top_k: int) -> list[RetrievalCandidate]: ...
+    def retrieve(
+        self, query: RetrievalQuery, top_k: int
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class SummaryRetrieverProtocol(Protocol):
-    def retrieve(self, query: RetrievalQuery, top_k: int) -> list[RetrievalCandidate]: ...
+    def retrieve(
+        self, query: RetrievalQuery, top_k: int
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class MetadataFilterProtocol(Protocol):
-    def filter(self, candidates: list[RetrievalCandidate], query: RetrievalQuery) -> list[RetrievalCandidate]: ...
+    def filter(
+        self, candidates: list[RetrievalCandidate], query: RetrievalQuery
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class GraphExpanderProtocol(Protocol):
-    def expand(self, seed_candidates: list[RetrievalCandidate], depth: int) -> list[RetrievalCandidate]: ...
+    def expand(
+        self, seed_candidates: list[RetrievalCandidate], depth: int
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
@@ -59,14 +72,23 @@ class CandidateMergerProtocol(Protocol):
 
 @runtime_checkable
 class ScoreFusionProtocol(Protocol):
-    def fuse(self, candidates: list[RetrievalCandidate], config) -> list[RetrievalCandidate]: ...
+    def fuse(
+        self, candidates: list[RetrievalCandidate], config
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class RerankerProtocol(Protocol):
-    def rerank(self, candidates: list[RetrievalCandidate], query: RetrievalQuery, top_k: int) -> list[RetrievalCandidate]: ...
+    def rerank(
+        self, candidates: list[RetrievalCandidate], query: RetrievalQuery, top_k: int
+    ) -> list[RetrievalCandidate]: ...
 
 
 @runtime_checkable
 class RetrievalResultBuilderProtocol(Protocol):
-    def build(self, query: RetrievalQuery, intent: QueryIntent, candidates: list[RetrievalCandidate]) -> RetrievalResult: ...
+    def build(
+        self,
+        query: RetrievalQuery,
+        intent: QueryIntent,
+        candidates: list[RetrievalCandidate],
+    ) -> RetrievalResult: ...

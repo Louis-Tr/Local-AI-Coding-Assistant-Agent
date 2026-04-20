@@ -21,5 +21,7 @@ class SymbolNormalizer:
         kind: str,
         parent_symbol_id: str | None = None,
     ) -> str:
-        base = f"{file_path}|{kind}|{self.normalize_name(name)}|{parent_symbol_id or ''}"
+        base = (
+            f"{file_path}|{kind}|{self.normalize_name(name)}|{parent_symbol_id or ''}"
+        )
         return sha1(base.encode("utf-8")).hexdigest()

@@ -45,11 +45,15 @@ def _build_extraction(simple_repo):
     from indexing_engine.ingestion.repo_scanner import RepoScanner
 
     from indexing_engine.extraction.language_registry import LanguageRegistry
-    from indexing_engine.extraction.parsers.fallback_text_parser import FallbackTextParser
+    from indexing_engine.extraction.parsers.fallback_text_parser import (
+        FallbackTextParser,
+    )
     from indexing_engine.extraction.extractors.symbol_extractor import SymbolExtractor
     from indexing_engine.extraction.extractors.import_extractor import ImportExtractor
     from indexing_engine.extraction.extractors.call_extractor import CallExtractor
-    from indexing_engine.extraction.extractors.inheritance_extractor import InheritanceExtractor
+    from indexing_engine.extraction.extractors.inheritance_extractor import (
+        InheritanceExtractor,
+    )
     from indexing_engine.extraction.extractors.doc_extractor import DocExtractor
     from indexing_engine.extraction.extractors.chunk_builder import ChunkBuilder
     from indexing_engine.extraction.extraction_service import ExtractionService
@@ -59,7 +63,16 @@ def _build_extraction(simple_repo):
 
     fallback = FallbackTextParser()
     registry = LanguageRegistry(default_parser=fallback)
-    for language in ["python", "javascript", "typescript", "json", "markdown", "yaml", "java", "sql"]:
+    for language in [
+        "python",
+        "javascript",
+        "typescript",
+        "json",
+        "markdown",
+        "yaml",
+        "java",
+        "sql",
+    ]:
         registry.register(language, fallback)
 
     service = ExtractionService(
@@ -90,7 +103,10 @@ def test_extraction_expected_imports(simple_repo):
 
     for file_path, expected_sources in EXPECTED_IMPORT_SUBSTRINGS.items():
         for expected in expected_sources:
-            assert any(expected in source for source in imports_by_file[file_path]), (file_path, imports_by_file[file_path])
+            assert any(expected in source for source in imports_by_file[file_path]), (
+                file_path,
+                imports_by_file[file_path],
+            )
 
 
 def test_extraction_expected_inheritance(simple_repo):
@@ -112,7 +128,9 @@ def test_extraction_expected_inheritance(simple_repo):
 
 def test_extraction_expected_calls(simple_repo):
     result = _build_extraction(simple_repo)
-    actual = {(fs.file_path, call.callee_name) for fs in result.files for call in fs.calls}
+    actual = {
+        (fs.file_path, call.callee_name) for fs in result.files for call in fs.calls
+    }
 
     for expected in EXPECTED_CALL_SUBSTRINGS:
         assert expected in actual, (expected, actual)
@@ -121,4 +139,6 @@ def test_extraction_expected_calls(simple_repo):
 def test_extraction_builds_chunks(simple_repo):
     result = _build_extraction(simple_repo)
     assert all(len(fs.chunks) >= 1 for fs in result.files)
-    assert any(chunk.chunk_type == "symbol" for fs in result.files for chunk in fs.chunks)
+    assert any(
+        chunk.chunk_type == "symbol" for fs in result.files for chunk in fs.chunks
+    )

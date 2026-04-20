@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..models import ContextItem
 
+
 def _candidate_to_item(candidate, item_type: str, source: str) -> ContextItem:
     reasons = list(getattr(candidate, "reasons", []) or [])
     text = getattr(candidate, "text", "")
@@ -12,12 +13,15 @@ def _candidate_to_item(candidate, item_type: str, source: str) -> ContextItem:
         symbol_id=getattr(candidate, "symbol_id", None),
         item_type=item_type,
         text=text,
-        score=float(getattr(candidate, "final_score", getattr(candidate, "score", 0.0)) or 0.0),
+        score=float(
+            getattr(candidate, "final_score", getattr(candidate, "score", 0.0)) or 0.0
+        ),
         source=source,
         token_count=token_count,
         reasons=reasons,
         metadata=dict(getattr(candidate, "metadata", {}) or {}),
     )
+
 
 class SummarySelector:
     def select(self, retrieval_result, budget_plan) -> list[ContextItem]:

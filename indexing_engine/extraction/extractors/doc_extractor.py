@@ -75,7 +75,9 @@ class DocExtractor:
             try:
                 tree = parsed_file.ast or ast.parse(parsed_file.source_text)
                 for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    if isinstance(
+                        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    ):
                         symbol = symbol_by_line.get(node.lineno)
                         if symbol is None:
                             continue

@@ -61,7 +61,10 @@ class InheritanceExtractor:
         class_by_line = {s.start_line: s for s in symbols if s.kind == "class"}
 
         for idx, line in enumerate(parsed_file.source_text.splitlines(), start=1):
-            match = re.search(r"class\s+([A-Za-z_]\w*)\s*(?:extends|implements)\s+([A-Za-z_]\w*)", line)
+            match = re.search(
+                r"class\s+([A-Za-z_]\w*)\s*(?:extends|implements)\s+([A-Za-z_]\w*)",
+                line,
+            )
             if not match:
                 continue
             symbol = class_by_line.get(idx)

@@ -18,5 +18,7 @@ class ChunkPacker:
                 "",
             ]
             new_text = "\n".join(header) + item.text
-            packed.append(replace(item, text=new_text, token_count=max(1, len(new_text.split()))))
+            packed.append(
+                replace(item, text=new_text, token_count=max(1, len(new_text.split())))
+            )
         return packed

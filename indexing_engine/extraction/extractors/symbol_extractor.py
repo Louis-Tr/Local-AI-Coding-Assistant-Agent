@@ -60,7 +60,11 @@ class SymbolExtractor:
                 self._visit_function_like(node, "function")
 
             def _visit_function_like(self, node, default_kind: str) -> None:
-                kind = "method" if self.stack and self.stack[-1].kind == "class" else default_kind
+                kind = (
+                    "method"
+                    if self.stack and self.stack[-1].kind == "class"
+                    else default_kind
+                )
                 parent_id = self.stack[-1].id if self.stack else None
                 record = self.outer._build_symbol(
                     parsed_file=parsed_file,
@@ -91,7 +95,10 @@ class SymbolExtractor:
             (r"^\s*def\s+([A-Za-z_]\w*)\s*\(", "function"),
             (r"^\s*function\s+([A-Za-z_]\w*)\s*\(", "function"),
             (r"^\s*(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*\(", "function"),
-            (r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)\s*\(", "function"),
+            (
+                r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)\s*\(",
+                "function",
+            ),
         ]
 
         for idx, line in enumerate(lines, start=1):

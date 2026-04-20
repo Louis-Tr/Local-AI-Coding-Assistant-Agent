@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-
 Role = Literal["system", "user", "assistant", "tool"]
 
 
@@ -78,6 +77,7 @@ class LLMTask:
     max_tokens: int | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+
 @dataclass(slots=True)
 class LLMTaskResult:
     response: LLMResponse
@@ -126,5 +126,3 @@ class LLMResponse:
     provider: str
     usage: LLMUsage | None = None
     raw: Any = None
-
-

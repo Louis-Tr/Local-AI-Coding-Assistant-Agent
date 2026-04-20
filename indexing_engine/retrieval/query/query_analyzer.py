@@ -1,4 +1,5 @@
 """Build analyzed query objects."""
+
 from __future__ import annotations
 
 import re
@@ -11,7 +12,9 @@ class QueryAnalyzer:
     def __init__(self, query_normalizer: QueryNormalizer | None = None) -> None:
         self._query_normalizer = query_normalizer or QueryNormalizer()
 
-    def analyze(self, raw_text: str, top_k: int, filters: dict | None = None) -> RetrievalQuery:
+    def analyze(
+        self, raw_text: str, top_k: int, filters: dict | None = None
+    ) -> RetrievalQuery:
         normalized_text = self._query_normalizer.normalize(raw_text)
         extracted_filters = self._extract_filters(filters)
         keywords = self._extract_keywords(normalized_text)

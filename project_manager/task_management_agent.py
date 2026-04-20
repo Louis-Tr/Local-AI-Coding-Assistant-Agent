@@ -4,10 +4,9 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Optional, Mapping
 
 from LLM.client import LLMClient
-from LLM.data_class import LLMTask
 from common import Agent, AgentStatus, DepartmentType
 
 logger = logging.getLogger(__name__)
@@ -23,6 +22,21 @@ class TaskManagementAgentStatus(str, Enum):
     BLOCKED = "blocked"
 
 
+@dataclass(slots=True, frozen=True)
+class TaskManagementAgentConfig:
+    model: str
+    system_instruction: str
+    assignment_response_schema: dict[str, Any]
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "TaskManagementAgentConfig":
+        return cls(
+            model=str(data.get("model", "")).strip(),
+            system_instruction=str(data.get("system_instruction", "")).strip(),
+            assignment_response_schema=dict(data.get("assignment_response_schema", {})),
+        )
+
+
 @dataclass(slots=True)
 class TaskManagementAgent(Agent):
     department_type: DepartmentType = DepartmentType.PROJECT_MANAGER
@@ -30,10 +44,10 @@ class TaskManagementAgent(Agent):
     role: str = "task_management_agent"
     llm_client: LLMClient | None = None
     model_name: str | None = None
+    agent_instruction: str = ""
+    assignment_response_schema: dict[str, Any] = field(default_factory=dict)
 
-    task_management_status: TaskManagementAgentStatus = (
-        TaskManagementAgentStatus.IDLE
-    )
+    task_management_status: TaskManagementAgentStatus = TaskManagementAgentStatus.IDLE
 
     active_project_id: Optional[str] = None
     active_workflow_id: Optional[str] = None
@@ -46,6 +60,27 @@ class TaskManagementAgent(Agent):
     task_notes: list[str] = field(default_factory=list)
 
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def build_from_config(
+        cls,
+        *,
+        config: Mapping[str, Any],
+        llm_client: LLMClient | None,
+        agent_id: str | None = None,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> "TaskManagementAgent":
+        parsed_config = TaskManagementAgentConfig.from_dict(config)
+
+        return cls(
+            id=agent_id,
+            name="task_management_agent",
+            llm_client=llm_client,
+            model_name=parsed_config.model,
+            agent_instruction=parsed_config.system_instruction,
+            assignment_response_schema=parsed_config.assignment_response_schema,
+            metadata=metadata or {},
+        )
 
     def set_active_task(
         self,
@@ -103,56 +138,37 @@ class TaskManagementAgent(Agent):
         self.target_department = None
 
     def assign_task(
-            self,
-            *,
-            task_id: str,
-            target_department: str | None,
-    ) -> dict[str, Any] | None:
+        self,
+        *,
+        task_id: str,
+        target_department: str | None,
+    ) -> dict[str, Any]:
         logger.info(
             "TaskManagementAgent(%s) assign_task task_id=%s target_department=%s",
             self.id,
             task_id,
             target_department,
         )
-        self.set_active_task(task_id)
-        self.start_availability_check()
 
+        self.set_active_task(task_id, target_department)
+        self.start_availability_check()
         self.start_assignment()
 
-        result: dict[str, Any] | None = None
-        if self.llm_client is not None:
-            llm_result = self.llm_client.run_task(
-                LLMTask(
-                    name="project_manager.task_assignment",
-                    system_context="You decide assignment routing for a task.",
-                    task_prompt=(
-                        f"Assign task '{task_id}' to the most appropriate agent pool. "
-                        f"Target department: {target_department}"
-                    ),
-                    response_schema={
-                        "type": "object",
-                        "properties": {
-                            "task_id": {"type": "string"},
-                            "target_department": {"type": "string"},
-                            "assignment_reason": {"type": "string"},
-                        },
-                        "required": ["task_id", "target_department"],
-                        "additionalProperties": False,
-                    },
-                    model=self.model_name,
-                    metadata={"expect_json": True},
-                )
-            )
-            result = llm_result.parsed_json
-            logger.info(
-                "TaskManagementAgent(%s) assignment LLM response parsed=%s",
-                self.id,
-                bool(result),
-            )
-        else:
-            logger.warning("TaskManagementAgent(%s) missing llm_client", self.id)
+        placeholder_result = {
+            "task_id": task_id,
+            "assigned_execution_agent": "none",
+            "assignment_status": "queued",
+            "source": "task_management_agent",
+            "note": "Execution agent layer is not implemented yet.",
+            "next_action": "await_execution_agent_implementation",
+        }
 
         self.mark_task_assigned(task_id)
         self.start_monitoring()
-        logger.info("TaskManagementAgent(%s) assignment flow complete", self.id)
-        return result
+
+        logger.info(
+            "TaskManagementAgent(%s) placeholder assignment complete task_id=%s",
+            self.id,
+            task_id,
+        )
+        return placeholder_result

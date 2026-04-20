@@ -4,7 +4,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from LLM.client import LLMClient
 from LLM.data_class import LLMTask
@@ -15,17 +15,124 @@ logger = logging.getLogger(__name__)
 
 class TaskDecompositionAgentStatus(str, Enum):
     IDLE = "idle"
-    ANALYZING_STEP = "analyzing_step"
-    DECOMPOSING_TASK = "decomposing_task"
-    ADJUSTING_SCOPE = "adjusting_scope"
+    SELECTING_LAYER = "selecting_layer"
+    DECOMPOSING = "decomposing"
     WAITING_FOR_INPUT = "waiting_for_input"
     BLOCKED = "blocked"
 
 
-class TaskScopeSize(str, Enum):
-    SMALL = "small"
-    MEDIUM = "medium"
-    LARGE = "large"
+@dataclass(slots=True, frozen=True)
+class LayerSelectionRules:
+    classification_levels: tuple[str, ...] = ()
+    change_scopes: tuple[str, ...] = ()
+    architectural_impacts: tuple[str, ...] = ()
+    decomposition_target_levels: tuple[str, ...] = ()
+    target_types: tuple[str, ...] = ()
+    require_unblocked: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "LayerSelectionRules":
+        return cls(
+            classification_levels=_to_str_tuple(data.get("classification_levels")),
+            change_scopes=_to_str_tuple(data.get("change_scopes")),
+            architectural_impacts=_to_str_tuple(data.get("architectural_impacts")),
+            decomposition_target_levels=_to_str_tuple(
+                data.get("decomposition_target_levels")
+            ),
+            target_types=_to_str_tuple(data.get("target_types")),
+            require_unblocked=bool(data.get("require_unblocked", True)),
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class DecompositionLayerConfig:
+    name: str
+    order: int
+    enabled: bool
+    produces_level: str
+    system_instruction: str
+    prompt_template: str
+    response_schema: dict[str, Any]
+    selection_rules: LayerSelectionRules = field(default_factory=LayerSelectionRules)
+    max_retries: int = 1
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "DecompositionLayerConfig":
+        name = str(data.get("name", "")).strip()
+        if not name:
+            raise ValueError("Decomposition layer is missing required field 'name'.")
+
+        prompt_template = str(data.get("prompt_template", "")).strip()
+        if not prompt_template:
+            raise ValueError(
+                f"Decomposition layer '{name}' is missing 'prompt_template'."
+            )
+
+        response_schema = data.get("response_schema")
+        if not isinstance(response_schema, dict) or not response_schema:
+            raise ValueError(
+                f"Decomposition layer '{name}' is missing valid 'response_schema'."
+            )
+
+        return cls(
+            name=name,
+            order=int(data.get("order", 0)),
+            enabled=bool(data.get("enabled", True)),
+            produces_level=str(data.get("produces_level", "")).strip() or "unknown",
+            system_instruction=str(data.get("system_instruction", "")).strip(),
+            prompt_template=prompt_template,
+            response_schema=dict(response_schema),
+            selection_rules=LayerSelectionRules.from_dict(
+                _as_mapping(data.get("selection_rules"))
+            ),
+            max_retries=max(1, int(data.get("max_retries", 1))),
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class TaskDecompositionAgentConfig:
+    model: str
+    system_instruction: str
+    strict_validation: bool
+    allow_fallback: bool
+    decomposition_layers: tuple[DecompositionLayerConfig, ...]
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "TaskDecompositionAgentConfig":
+        model = str(data.get("model", "")).strip()
+        if not model:
+            raise ValueError(
+                "task_decompose_agent config is missing required field 'model'."
+            )
+
+        layers_raw = data.get("decomposition_layers")
+        if not isinstance(layers_raw, list) or not layers_raw:
+            raise ValueError(
+                "task_decompose_agent config must contain non-empty 'decomposition_layers'."
+            )
+
+        parsed_layers = [
+            DecompositionLayerConfig.from_dict(_as_mapping(item)) for item in layers_raw
+        ]
+        enabled_layers = [layer for layer in parsed_layers if layer.enabled]
+        if not enabled_layers:
+            raise ValueError(
+                "task_decompose_agent config must have at least one enabled decomposition layer."
+            )
+
+        names = [layer.name for layer in parsed_layers]
+        if len(names) != len(set(names)):
+            raise ValueError("decomposition_layers contains duplicate layer names.")
+
+        return cls(
+            model=model,
+            system_instruction=str(data.get("system_instruction", "")).strip(),
+            strict_validation=bool(data.get("strict_validation", True)),
+            allow_fallback=bool(data.get("allow_fallback", False)),
+            decomposition_layers=tuple(
+                sorted(enabled_layers, key=lambda layer: layer.order)
+            ),
+        )
 
 
 @dataclass(slots=True)
@@ -39,42 +146,316 @@ class TaskDecompositionAgent(Agent):
     decomposition_status: TaskDecompositionAgentStatus = (
         TaskDecompositionAgentStatus.IDLE
     )
-    scope_size: TaskScopeSize = TaskScopeSize.MEDIUM
-
-    active_user_request: Optional[str] = None
-    active_project_id: Optional[str] = None
-    active_workflow_id: Optional[str] = None
-    active_step_id: Optional[str] = None
-
-    produced_task_ids: list[str] = field(default_factory=list)
-    dependency_task_ids: list[str] = field(default_factory=list)
-    decomposition_notes: list[str] = field(default_factory=list)
-
+    agent_instruction: str = ""
+    strict_validation: bool = True
+    allow_fallback: bool = False
+    layer_registry: dict[str, DecompositionLayerConfig] = field(default_factory=dict)
+    ordered_layer_names: tuple[str, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def set_user_request(self, request: str) -> None:
-        self.active_user_request = request
-        self.decomposition_status = TaskDecompositionAgentStatus.ANALYZING_STEP
+    @classmethod
+    def build_from_config(
+        cls,
+        *,
+        config: Mapping[str, Any],
+        llm_client: LLMClient | None,
+        agent_id: str | None = None,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> "TaskDecompositionAgent":
+        parsed_config = TaskDecompositionAgentConfig.from_dict(config)
+        registry = {layer.name: layer for layer in parsed_config.decomposition_layers}
+
+        return cls(
+            id=agent_id,
+            name="task_decomposition_agent",
+            llm_client=llm_client,
+            model_name=parsed_config.model,
+            agent_instruction=parsed_config.system_instruction,
+            strict_validation=parsed_config.strict_validation,
+            allow_fallback=parsed_config.allow_fallback,
+            layer_registry=registry,
+            ordered_layer_names=tuple(
+                layer.name for layer in parsed_config.decomposition_layers
+            ),
+            metadata=metadata or {},
+        )
+
+    def decompose(
+        self,
+        *,
+        request: str,
+        manager_output: Mapping[str, Any],
+        extra_context: Optional[Mapping[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """
+        Execute one config-driven decomposition pass.
+
+        Returns:
+        {
+            "selected_layer": "feature",
+            "produces_level": "unit",
+            "result": {... layer schema output ...},
+            "source": "task_decomposition_agent"
+        }
+        """
         self.status = AgentStatus.WORKING
+        self.decomposition_status = TaskDecompositionAgentStatus.SELECTING_LAYER
 
-    def start_decomposition(self) -> None:
-        self.decomposition_status = TaskDecompositionAgentStatus.DECOMPOSING_TASK
-        self.status = AgentStatus.WORKING
+        blocked, stop_reason = self._precheck_manager_output(manager_output)
+        if blocked:
+            self.mark_blocked()
+            return {
+                "selected_layer": None,
+                "produces_level": None,
+                "result": None,
+                "source": "task_decomposition_agent",
+                "status": "blocked",
+                "reason": stop_reason,
+            }
 
-    def set_scope_size(self, scope_size: TaskScopeSize) -> None:
-        self.scope_size = scope_size
-        self.decomposition_status = TaskDecompositionAgentStatus.ADJUSTING_SCOPE
+        layer = self._select_layer(manager_output)
+        if layer is None:
+            self.wait_for_input()
+            return {
+                "selected_layer": None,
+                "produces_level": None,
+                "result": None,
+                "source": "task_decomposition_agent",
+                "status": "no_matching_layer",
+                "reason": "No enabled decomposition layer matched the manager output.",
+            }
 
-    def add_produced_task(self, task_id: str) -> None:
-        if task_id not in self.produced_task_ids:
-            self.produced_task_ids.append(task_id)
+        if self.llm_client is None:
+            if not self.allow_fallback:
+                self.mark_blocked()
+                return {
+                    "selected_layer": layer.name,
+                    "produces_level": layer.produces_level,
+                    "result": None,
+                    "source": "task_decomposition_agent",
+                    "status": "blocked",
+                    "reason": "LLM client is not configured.",
+                }
+            return self._fallback_response(layer=layer, request=request)
 
-    def add_dependency_task(self, task_id: str) -> None:
-        if task_id not in self.dependency_task_ids:
-            self.dependency_task_ids.append(task_id)
+        self.decomposition_status = TaskDecompositionAgentStatus.DECOMPOSING
 
-    def add_note(self, note: str) -> None:
-        self.decomposition_notes.append(note)
+        payload = self._build_prompt_payload(
+            request=request,
+            manager_output=manager_output,
+            extra_context=extra_context,
+        )
+        llm_task = self._build_llm_task(layer=layer, payload=payload)
+
+        last_error: Exception | None = None
+        for attempt in range(1, layer.max_retries + 1):
+            try:
+                logger.info(
+                    "TaskDecompositionAgent(%s) executing layer=%s attempt=%s",
+                    self.id,
+                    layer.name,
+                    attempt,
+                )
+                result = self.llm_client.run_task(llm_task)
+                parsed = result.parsed_json or {}
+                self._validate_layer_output(layer=layer, output=parsed)
+
+                self.reset()
+                return {
+                    "selected_layer": layer.name,
+                    "produces_level": layer.produces_level,
+                    "result": parsed,
+                    "source": "task_decomposition_agent",
+                    "status": "ok",
+                }
+            except Exception as exc:  # pragma: no cover - defensive branch
+                last_error = exc
+                logger.exception(
+                    "TaskDecompositionAgent(%s) failed layer=%s attempt=%s",
+                    self.id,
+                    layer.name,
+                    attempt,
+                )
+
+        if self.allow_fallback:
+            return self._fallback_response(layer=layer, request=request)
+
+        self.mark_blocked()
+        return {
+            "selected_layer": layer.name,
+            "produces_level": layer.produces_level,
+            "result": None,
+            "source": "task_decomposition_agent",
+            "status": "failed",
+            "reason": str(last_error) if last_error else "Unknown decomposition error.",
+        }
+
+    def _precheck_manager_output(
+        self, manager_output: Mapping[str, Any]
+    ) -> tuple[bool, str | None]:
+        missing_context = _as_mapping(manager_output.get("missing_context"))
+        decision = _as_mapping(manager_output.get("decision"))
+
+        if bool(missing_context.get("is_blocked", False)):
+            return True, "Manager marked task as blocked due to missing context."
+
+        return False, None
+
+    def _select_layer(
+        self, manager_output: Mapping[str, Any]
+    ) -> DecompositionLayerConfig | None:
+        for layer_name in self.ordered_layer_names:
+            layer = self.layer_registry[layer_name]
+            if self._layer_matches(layer=layer, manager_output=manager_output):
+                return layer
+        return None
+
+    def _layer_matches(
+        self, *, layer: DecompositionLayerConfig, manager_output: Mapping[str, Any]
+    ) -> bool:
+        rules = layer.selection_rules
+        classification = _as_mapping(manager_output.get("classification"))
+        scope = _as_mapping(manager_output.get("scope"))
+        target = _as_mapping(manager_output.get("target"))
+        missing_context = _as_mapping(manager_output.get("missing_context"))
+        decision = _as_mapping(manager_output.get("decision"))
+
+        comparisons: list[tuple[tuple[str, ...], str]] = [
+            (rules.classification_levels, str(classification.get("level", "")).strip()),
+            (rules.change_scopes, str(scope.get("change_scope", "")).strip()),
+            (
+                rules.architectural_impacts,
+                str(scope.get("architectural_impact", "")).strip(),
+            ),
+            (
+                rules.decomposition_target_levels,
+                str(decision.get("decomposition_target_layer", "")).strip(),
+            ),
+            (rules.target_types, str(target.get("type", "")).strip()),
+        ]
+
+        for allowed_values, actual_value in comparisons:
+            if allowed_values and actual_value not in allowed_values:
+                return False
+
+        return True
+
+    def _build_prompt_payload(
+        self,
+        *,
+        request: str,
+        manager_output: Mapping[str, Any],
+        extra_context: Optional[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        payload = {
+            "request": request,
+            "manager_output": manager_output,
+        }
+        if extra_context:
+            payload["extra_context"] = dict(extra_context)
+        return payload
+
+    def _build_llm_task(
+        self,
+        *,
+        layer: DecompositionLayerConfig,
+        payload: Mapping[str, Any],
+    ) -> LLMTask:
+        system_context_parts = [
+            part for part in [self.agent_instruction, layer.system_instruction] if part
+        ]
+        system_context = "\n\n".join(system_context_parts)
+        task_prompt = self._render_prompt(layer.prompt_template, payload)
+
+        return LLMTask(
+            name=f"project_manager.task_decomposition.{layer.name}",
+            system_context=system_context,
+            task_prompt=task_prompt,
+            response_schema=layer.response_schema,
+            model=self.model_name,
+            metadata={
+                "expect_json": True,
+                "decomposition_layer": layer.name,
+            },
+        )
+
+    def _validate_layer_output(
+        self,
+        *,
+        layer: DecompositionLayerConfig,
+        output: Mapping[str, Any],
+    ) -> None:
+        if not isinstance(output, Mapping):
+            raise ValueError(f"Layer '{layer.name}' returned non-object JSON output.")
+
+        schema_required = layer.response_schema.get("required", [])
+        if isinstance(schema_required, list):
+            for key in schema_required:
+                if key not in output:
+                    raise ValueError(
+                        f"Layer '{layer.name}' output missing required key '{key}'."
+                    )
+
+        if not self.strict_validation:
+            return
+
+        tasks = output.get("tasks")
+        if tasks is not None and not isinstance(tasks, list):
+            raise ValueError(
+                f"Layer '{layer.name}' output field 'tasks' must be an array."
+            )
+
+        if isinstance(tasks, list):
+            for index, task in enumerate(tasks, start=1):
+                if not isinstance(task, Mapping):
+                    raise ValueError(
+                        f"Layer '{layer.name}' task at index {index} is not an object."
+                    )
+                if "id" in task and not str(task["id"]).strip():
+                    raise ValueError(
+                        f"Layer '{layer.name}' task at index {index} has empty 'id'."
+                    )
+
+    def _fallback_response(
+        self, *, layer: DecompositionLayerConfig, request: str
+    ) -> dict[str, Any]:
+        fallback_result = {
+            "decomposer_level": layer.name,
+            "tasks": [
+                {
+                    "id": f"{layer.name[:1].upper()}1",
+                    "instruction": f"Decompose or execute the request at layer '{layer.name}': {request}",
+                    "target": {
+                        "type": "module",
+                        "name": "unknown",
+                    },
+                }
+            ],
+        }
+
+        self.reset()
+        return {
+            "selected_layer": layer.name,
+            "produces_level": layer.produces_level,
+            "result": fallback_result,
+            "source": "task_decomposition_agent",
+            "status": "fallback",
+        }
+
+    @staticmethod
+    def _render_prompt(template: str, payload: Mapping[str, Any]) -> str:
+        return template.format(
+            request=json.dumps(
+                payload.get("request", ""), ensure_ascii=False, indent=2
+            ),
+            manager_output=json.dumps(
+                payload.get("manager_output", {}), ensure_ascii=False, indent=2
+            ),
+            extra_context=json.dumps(
+                payload.get("extra_context", {}), ensure_ascii=False, indent=2
+            ),
+            payload=json.dumps(payload, ensure_ascii=False, indent=2),
+        )
 
     def wait_for_input(self) -> None:
         self.decomposition_status = TaskDecompositionAgentStatus.WAITING_FOR_INPUT
@@ -88,308 +469,19 @@ class TaskDecompositionAgent(Agent):
         self.decomposition_status = TaskDecompositionAgentStatus.IDLE
         self.status = AgentStatus.IDLE
         self.assigned_task_id = None
-        self.active_user_request = None
-        self.active_step_id = None
-        self.produced_task_ids.clear()
-        self.dependency_task_ids.clear()
-        self.decomposition_notes.clear()
 
-    def decompose_step(
-        self,
-        *,
-        step: dict[str, Any],
-        scope_size: str,
-    ) -> dict[str, Any]:
-        """
-        Decompose one high-level plan step into assignment-ready tasks.
-        Returns a step block:
-        {
-            "step_id": "...",
-            "title": "...",
-            "goal": "...",
-            "tasks": [...],
-            "source": "..."
-        }
-        """
-        step_id = str(step.get("id", "step_unknown"))
-        step_title = str(step.get("title", "Untitled step"))
-        step_goal = str(step.get("goal", "")).strip()
 
-        logger.info(
-            "TaskDecompositionAgent(%s) decompose_step step_id=%s scope_size=%s",
-            self.id,
-            step_id,
-            scope_size,
-        )
+def _to_str_tuple(value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        stripped = value.strip()
+        return (stripped,) if stripped else ()
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        result = [str(item).strip() for item in value if str(item).strip()]
+        return tuple(result)
+    return ()
 
-        self.active_step_id = step_id
-        self.active_user_request = step_goal or step_title
-        self.decomposition_status = TaskDecompositionAgentStatus.ANALYZING_STEP
-        self.status = AgentStatus.WORKING
 
-        try:
-            if self.llm_client is None:
-                logger.warning(
-                    "TaskDecompositionAgent(%s) missing llm_client, using fallback",
-                    self.id,
-                )
-                return self._fallback_decompose_step(step=step)
-
-            self.start_decomposition()
-
-            task = LLMTask(
-                name="project_manager.task_decomposition",
-                system_context=(
-                    "You are a software task decomposition agent. "
-                    "Break one high-level implementation step into small, execution-ready tasks. "
-                    "Tasks must be concrete, ordered, dependency-safe, and assignable to a target department."
-                ),
-                task_prompt=(
-                    "Decompose this high-level plan step into implementation-ready tasks.\n\n"
-                    f"Scope size:\n{scope_size}\n\n"
-                    f"Step JSON:\n{json.dumps(step, indent=2)}\n\n"
-                    "Rules:\n"
-                    "1. Return only tasks needed to execute this step.\n"
-                    "2. Prefer concrete engineering tasks, not vague planning tasks.\n"
-                    "3. Use deterministic task ids derived from the step id.\n"
-                    "4. depends_on must reference only task ids in this same step.\n"
-                    "5. target_department must be one of: analysis, implementation, testing, architecture, infrastructure.\n"
-                    "6. Keep tasks linear unless true parallelism is obvious.\n"
-                    "7. Do not invent unrelated work.\n"
-                    "Return JSON only."
-                ),
-                response_schema={
-                    "type": "object",
-                    "properties": {
-                        "tasks": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "id": {"type": "string"},
-                                    "title": {"type": "string"},
-                                    "description": {"type": "string"},
-                                    "requirement": {
-                                        "type": "array",
-                                        "items": {"type": "string"},
-                                    },
-                                    "input": {
-                                        "type": "array",
-                                        "items": {"type": "string"},
-                                    },
-                                    "output": {
-                                        "type": "array",
-                                        "items": {"type": "string"},
-                                    },
-                                    "depends_on": {
-                                        "type": "array",
-                                        "items": {"type": "string"},
-                                    },
-                                    "target_department": {"type": "string"},
-                                },
-                                "required": [
-                                    "id",
-                                    "title",
-                                    "description",
-                                    "requirement",
-                                    "input",
-                                    "output",
-                                    "depends_on",
-                                    "target_department",
-                                ],
-                                "additionalProperties": False,
-                            },
-                        }
-                    },
-                    "required": ["tasks"],
-                    "additionalProperties": False,
-                },
-                model=self.model_name,
-                metadata={"expect_json": True},
-            )
-
-            result = self.llm_client.run_task(task)
-            parsed = result.parsed_json or {}
-            tasks = parsed.get("tasks", [])
-
-            if not tasks:
-                logger.warning(
-                    "TaskDecompositionAgent(%s) empty decomposition result, using fallback",
-                    self.id,
-                )
-                return self._fallback_decompose_step(step=step)
-
-            normalized_tasks = self._normalize_tasks(step_id=step_id, tasks=tasks)
-
-            for task_item in normalized_tasks:
-                self.add_produced_task(task_item["id"])
-
-            logger.info(
-                "TaskDecompositionAgent(%s) decomposition finished step_id=%s task_count=%s",
-                self.id,
-                step_id,
-                len(normalized_tasks),
-            )
-
-            return {
-                "step_id": step_id,
-                "title": step_title,
-                "goal": step_goal,
-                "tasks": normalized_tasks,
-                "source": "task_decomposition_agent",
-            }
-
-        except Exception:
-            logger.exception(
-                "TaskDecompositionAgent(%s) failed during decomposition for step_id=%s",
-                self.id,
-                step_id,
-            )
-            return self._fallback_decompose_step(step=step)
-        finally:
-            self.reset()
-
-    def decompose(self, request: str, scope_size: str) -> dict[str, Any]:
-        """
-        Backward-compatible wrapper for existing manager usage.
-        Accepts a JSON-encoded step or plain text fallback.
-        """
-        try:
-            step = json.loads(request)
-            if isinstance(step, dict):
-                return self.decompose_step(step=step, scope_size=scope_size)
-        except Exception:
-            logger.debug(
-                "TaskDecompositionAgent(%s) request was not JSON step payload",
-                self.id,
-            )
-
-        fallback_step = {
-            "id": "step_1",
-            "title": "Decomposed request",
-            "goal": request,
-            "depends_on": [],
-        }
-        return self.decompose_step(step=fallback_step, scope_size=scope_size)
-
-    def _normalize_tasks(
-        self,
-        *,
-        step_id: str,
-        tasks: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        valid_departments = {
-            "analysis",
-            "implementation",
-            "testing",
-            "architecture",
-            "infrastructure",
-        }
-
-        normalized: list[dict[str, Any]] = []
-        generated_ids: list[str] = []
-
-        for index, task in enumerate(tasks, start=1):
-            task_id = str(task.get("id") or f"{step_id}_task_{index}")
-            generated_ids.append(task_id)
-
-            department = str(task.get("target_department") or "implementation").strip()
-            if department not in valid_departments:
-                department = "implementation"
-
-            normalized.append(
-                {
-                    "id": task_id,
-                    "title": str(task.get("title") or f"Task {index}"),
-                    "description": str(task.get("description") or ""),
-                    "requirement": self._to_string_list(task.get("requirement")),
-                    "input": self._to_string_list(task.get("input")),
-                    "output": self._to_string_list(task.get("output")),
-                    "depends_on": self._to_string_list(task.get("depends_on")),
-                    "target_department": department,
-                }
-            )
-
-        valid_ids = set(generated_ids)
-        for index, task in enumerate(normalized):
-            filtered_dependencies = [
-                dep for dep in task["depends_on"]
-                if dep in valid_ids and dep != task["id"]
-            ]
-
-            # If model omitted dependencies but ordering implies linear flow, enforce it.
-            if not filtered_dependencies and index > 0:
-                filtered_dependencies = [normalized[index - 1]["id"]]
-
-            task["depends_on"] = filtered_dependencies
-
-        return normalized
-
-    def _fallback_decompose_step(self, *, step: dict[str, Any]) -> dict[str, Any]:
-        step_id = str(step.get("id", "step_unknown"))
-        step_title = str(step.get("title", "Untitled step"))
-        step_goal = str(step.get("goal", "")).strip()
-
-        tasks = [
-            {
-                "id": f"{step_id}_task_1",
-                "title": f"{step_title} - inspect",
-                "description": (
-                    f"Inspect the impacted code paths, interfaces, and constraints for: {step_goal}"
-                ),
-                "requirement": [
-                    "Identify relevant files/modules",
-                    "Identify dependencies and risks",
-                ],
-                "input": ["step goal", "request context"],
-                "output": ["affected area summary"],
-                "depends_on": [],
-                "target_department": "analysis",
-            },
-            {
-                "id": f"{step_id}_task_2",
-                "title": f"{step_title} - implement",
-                "description": (
-                    f"Implement the required code changes for: {step_goal}"
-                ),
-                "requirement": [
-                    "Use findings from inspection",
-                    "Keep change aligned with current architecture",
-                ],
-                "input": ["affected area summary"],
-                "output": ["implemented change"],
-                "depends_on": [f"{step_id}_task_1"],
-                "target_department": "implementation",
-            },
-            {
-                "id": f"{step_id}_task_3",
-                "title": f"{step_title} - validate",
-                "description": (
-                    f"Validate behavior and confirm the change is complete for: {step_goal}"
-                ),
-                "requirement": [
-                    "Check correctness",
-                    "Confirm expected outcome",
-                ],
-                "input": ["implemented change"],
-                "output": ["validation summary"],
-                "depends_on": [f"{step_id}_task_2"],
-                "target_department": "testing",
-            },
-        ]
-
-        return {
-            "step_id": step_id,
-            "title": step_title,
-            "goal": step_goal,
-            "tasks": tasks,
-            "source": "task_decomposition_fallback",
-        }
-
-    @staticmethod
-    def _to_string_list(value: Any) -> list[str]:
-        if value is None:
-            return []
-        if isinstance(value, list):
-            return [str(item) for item in value if item is not None]
-        return [str(value)]
+def _as_mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
