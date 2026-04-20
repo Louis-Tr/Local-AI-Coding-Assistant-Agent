@@ -81,7 +81,9 @@ class IndexEngine:
 
     def ingest(self):
         logger.info("Running ingestion for repo=%s", self._config.repo_root_path)
-        return self._ingestion_service.run(str(self._config.repo_root_path))
+        return self._ingestion_service.run(
+            str(self._config.repo_root_path), str(self._config.repo_root_path)
+        )
 
     def extract(self, ingestion_result):
         logger.info("Running extraction for %s files", len(ingestion_result.files))

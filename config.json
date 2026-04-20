@@ -19,6 +19,7 @@
     }
   },
   "project_manager": {
+    "snapshot_dir": ".super_agent/manager_snapshots",
     "default_model": "gpt-5-nano-2025-08-07",
     "manager": {
       "model": "",
