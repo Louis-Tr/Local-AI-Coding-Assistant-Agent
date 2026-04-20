@@ -119,9 +119,7 @@ class RepoScanner:
                 logger.warning("Skipping unreadable file %s: %s", file_path, exc)
                 continue
 
-            records.append(
-                self._build_file_record(file_path, repo_root_path, previous_record)
-            )
+            records.append(record)
 
         records.sort(key=lambda record: record.path)
         return records
