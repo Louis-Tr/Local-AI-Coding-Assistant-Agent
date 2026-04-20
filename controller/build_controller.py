@@ -60,6 +60,11 @@ class BuildController:
         default_model = str(project_manager_config.get("default_model", "")).strip()
         if not default_model:
             raise ValueError("'project_manager.default_model' is required.")
+        project_manager_snapshot_dir = str(
+            project_manager_config.get("snapshot_dir", "")
+        ).strip()
+        if not project_manager_snapshot_dir:
+            raise ValueError("'project_manager.snapshot_dir' is required.")
 
         logger.debug(
             "BuildController resolved project_manager default_model=%s", default_model
@@ -70,6 +75,7 @@ class BuildController:
             default_model,
             root_config=config,
         )
+        manager_config["snapshot_dir"] = project_manager_snapshot_dir
         context_config = cls._resolve_agent_model(
             _as_mapping(project_manager_config.get("context_management_agent")),
             default_model,

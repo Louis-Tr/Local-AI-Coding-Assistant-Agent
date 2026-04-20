@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
+from uuid import uuid4
 from typing import Any, Mapping, Optional, Sequence
 
 from LLM.client import LLMClient
@@ -32,6 +35,7 @@ class ManagerAgentConfig:
     analysis_response_schema: dict[str, Any]
     use_compact_global_context: bool
     enable_workflow_cache: bool
+    snapshot_dir: str
     strict_validation: bool
     allow_fallback: bool
 
@@ -65,6 +69,7 @@ class ManagerAgentConfig:
                 data.get("use_compact_global_context", True)
             ),
             enable_workflow_cache=bool(data.get("enable_workflow_cache", False)),
+            snapshot_dir=str(data.get("snapshot_dir", "")).strip(),
             strict_validation=bool(data.get("strict_validation", True)),
             allow_fallback=bool(data.get("allow_fallback", False)),
         )
@@ -85,6 +90,7 @@ class ManagerAgent(Agent):
     analysis_response_schema: dict[str, Any] = field(default_factory=dict)
     use_compact_global_context: bool = True
     enable_workflow_cache: bool = False
+    snapshot_dir: str = ""
     strict_validation: bool = True
     allow_fallback: bool = False
 
@@ -101,6 +107,7 @@ class ManagerAgent(Agent):
     task_management_agents: list[TaskManagementAgent] = field(default_factory=list)
 
     metadata: dict[str, Any] = field(default_factory=dict)
+    _execution_llm_cache: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def build_from_config(
@@ -122,6 +129,7 @@ class ManagerAgent(Agent):
             analysis_response_schema=parsed_config.analysis_response_schema,
             use_compact_global_context=parsed_config.use_compact_global_context,
             enable_workflow_cache=parsed_config.enable_workflow_cache,
+            snapshot_dir=parsed_config.snapshot_dir,
             strict_validation=parsed_config.strict_validation,
             allow_fallback=parsed_config.allow_fallback,
             metadata=metadata or {},
@@ -133,7 +141,13 @@ class ManagerAgent(Agent):
         request: str,
         extra_context: Optional[Mapping[str, Any]] = None,
     ) -> dict[str, Any]:
+        execution_id = self._build_execution_id()
+        started_at = self._utc_now()
+        execution_log: list[dict[str, Any]] = []
+        self._execution_llm_cache = {}
+
         self.active_user_request = request
+        self.active_workflow_id = execution_id
         self.manager_status = ManagerAgentStatus.ANALYZING_REQUEST
         self.status = AgentStatus.WORKING
 
@@ -164,9 +178,10 @@ class ManagerAgent(Agent):
                 workflow_plan=workflow_plan,
                 selected_global_context=selected_global_context,
                 extra_context=extra_context,
+                execution_log=execution_log,
             )
 
-            return {
+            final_result = {
                 "raw_request": request,
                 "selected_global_context": selected_global_context,
                 "optimized_request": optimized_request,
@@ -176,6 +191,27 @@ class ManagerAgent(Agent):
                 "status": "ok",
                 "source": "manager_agent",
             }
+            execution_log.append(
+                self._build_execution_log_entry(
+                    agent_name="manager_agent",
+                    step_id="manager_final_result",
+                    execution_status="ok",
+                    result=final_result,
+                    llm_response=self._execution_llm_cache.get(
+                        "project_manager.manager.request_analysis"
+                    ),
+                )
+            )
+            self._persist_execution_snapshot(
+                execution_id=execution_id,
+                started_at=started_at,
+                ended_at=self._utc_now(),
+                raw_request=request,
+                final_status="ok",
+                execution_log=execution_log,
+                final_result=final_result,
+            )
+            return final_result
         except Exception as exc:  # pragma: no cover
             logger.exception("ManagerAgent(%s) failed request execution", self.id)
             if self.allow_fallback:
@@ -190,8 +226,9 @@ class ManagerAgent(Agent):
                     workflow_plan=fallback["workflow_plan"],
                     selected_global_context=selected_global_context,
                     extra_context=extra_context,
+                    execution_log=execution_log,
                 )
-                return {
+                final_result = {
                     "raw_request": request,
                     "selected_global_context": selected_global_context,
                     "optimized_request": fallback["optimized_request"],
@@ -202,9 +239,30 @@ class ManagerAgent(Agent):
                     "source": "manager_agent",
                     "reason": str(exc),
                 }
+                execution_log.append(
+                    self._build_execution_log_entry(
+                        agent_name="manager_agent",
+                        step_id="manager_final_result",
+                        execution_status="fallback",
+                        result=final_result,
+                        llm_response=self._execution_llm_cache.get(
+                            "project_manager.manager.request_analysis"
+                        ),
+                    )
+                )
+                self._persist_execution_snapshot(
+                    execution_id=execution_id,
+                    started_at=started_at,
+                    ended_at=self._utc_now(),
+                    raw_request=request,
+                    final_status="fallback",
+                    execution_log=execution_log,
+                    final_result=final_result,
+                )
+                return final_result
 
             self.mark_blocked()
-            return {
+            failure_result = {
                 "raw_request": request,
                 "selected_global_context": {},
                 "optimized_request": request,
@@ -215,6 +273,27 @@ class ManagerAgent(Agent):
                 "source": "manager_agent",
                 "reason": str(exc),
             }
+            execution_log.append(
+                self._build_execution_log_entry(
+                    agent_name="manager_agent",
+                    step_id="manager_final_result",
+                    execution_status="failed",
+                    result=failure_result,
+                    llm_response=self._execution_llm_cache.get(
+                        "project_manager.manager.request_analysis"
+                    ),
+                )
+            )
+            self._persist_execution_snapshot(
+                execution_id=execution_id,
+                started_at=started_at,
+                ended_at=self._utc_now(),
+                raw_request=request,
+                final_status="failed",
+                execution_log=execution_log,
+                final_result=failure_result,
+            )
+            return failure_result
         finally:
             self.reset()
 
@@ -307,6 +386,9 @@ class ManagerAgent(Agent):
         )
 
         result = self.llm_client.run_task(task)
+        self._execution_llm_cache["project_manager.manager.request_analysis"] = (
+            self._serialize_llm_task_result(result)
+        )
         parsed = result.parsed_json or {}
         if not parsed:
             if self.allow_fallback:
@@ -375,6 +457,7 @@ class ManagerAgent(Agent):
         workflow_plan: Sequence[Mapping[str, Any]],
         selected_global_context: Mapping[str, Any],
         extra_context: Optional[Mapping[str, Any]],
+        execution_log: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         completed_step_ids: set[str] = set()
@@ -395,12 +478,22 @@ class ManagerAgent(Agent):
             step_id = str(step.get("step_id", "")).strip()
             depends_on_step_ids = step.get("depends_on_step_ids") or []
             if any(dep not in completed_step_ids for dep in depends_on_step_ids):
-                results.append(
-                    {
-                        "step_id": step_id,
-                        "status": "blocked",
-                        "reason": "Dependency steps are not complete.",
-                    }
+                step_result = {
+                    "step_id": step_id,
+                    "assigned_agent": str(step.get("assigned_agent", "")).strip(),
+                    "status": "blocked",
+                    "reason": "Dependency steps are not complete.",
+                }
+                results.append(step_result)
+                execution_log.append(
+                    self._build_execution_log_entry(
+                        agent_name=str(step.get("assigned_agent", "")).strip()
+                        or "unknown_agent",
+                        step_id=step_id,
+                        execution_status="blocked",
+                        result=step_result,
+                        llm_response=None,
+                    )
                 )
                 continue
 
@@ -408,6 +501,16 @@ class ManagerAgent(Agent):
                 step=step, shared_state=shared_state
             )
             results.append(step_result)
+            execution_log.append(
+                self._build_execution_log_entry(
+                    agent_name=str(step_result.get("assigned_agent", "")).strip()
+                    or "unknown_agent",
+                    step_id=step_id,
+                    execution_status=str(step_result.get("status", "unknown")),
+                    result=step_result.get("result"),
+                    llm_response=step_result.get("llm_response"),
+                )
+            )
             if step_result.get("status") == "ok":
                 completed_step_ids.add(step_id)
                 shared_state[step_id] = step_result.get("result")
@@ -444,6 +547,7 @@ class ManagerAgent(Agent):
                 "assigned_agent": assigned_agent,
                 "status": "ok",
                 "result": result,
+                "llm_response": None,
             }
 
         if assigned_agent == "context_management_agent":
@@ -456,6 +560,7 @@ class ManagerAgent(Agent):
                 "assigned_agent": assigned_agent,
                 "status": "ok" if result is not None else "failed",
                 "result": result,
+                "llm_response": None,
             }
 
         if assigned_agent == "task_decomposition_agent":
@@ -476,6 +581,9 @@ class ManagerAgent(Agent):
                 "assigned_agent": assigned_agent,
                 "status": "ok" if result is not None else "failed",
                 "result": result,
+                "llm_response": (
+                    result.get("llm_response") if isinstance(result, Mapping) else None
+                ),
             }
 
         if assigned_agent == "task_management_agent":
@@ -499,6 +607,7 @@ class ManagerAgent(Agent):
                 "assigned_agent": assigned_agent,
                 "status": "ok" if result is not None else "failed",
                 "result": result,
+                "llm_response": None,
             }
 
         return {
@@ -506,7 +615,96 @@ class ManagerAgent(Agent):
             "assigned_agent": assigned_agent,
             "status": "failed",
             "reason": f"Unsupported assigned_agent '{assigned_agent}'.",
+            "llm_response": None,
         }
+
+    def _serialize_llm_task_result(self, llm_task_result: Any) -> dict[str, Any]:
+        response = getattr(llm_task_result, "response", None)
+        usage = getattr(response, "usage", None)
+        return {
+            "content": str(getattr(response, "content", "")),
+            "model": str(getattr(response, "model", "")),
+            "provider": str(getattr(response, "provider", "")),
+            "usage": {
+                "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+                "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+                "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
+            },
+            "parsed_json": getattr(llm_task_result, "parsed_json", None),
+        }
+
+    def _build_execution_log_entry(
+        self,
+        *,
+        agent_name: str,
+        step_id: str,
+        execution_status: str,
+        result: Any,
+        llm_response: Any,
+    ) -> dict[str, Any]:
+        return {
+            "timestamp": self._utc_now(),
+            "agent": agent_name,
+            "step_id": step_id,
+            "status": execution_status,
+            "result": self._to_plain_data(result),
+            "llm_response": self._to_plain_data(llm_response),
+        }
+
+    def _persist_execution_snapshot(
+        self,
+        *,
+        execution_id: str,
+        started_at: str,
+        ended_at: str,
+        raw_request: str,
+        final_status: str,
+        execution_log: Sequence[Mapping[str, Any]],
+        final_result: Mapping[str, Any],
+    ) -> None:
+        snapshot_dir = self.snapshot_dir.strip()
+        if not snapshot_dir:
+            return
+
+        output_path = Path(snapshot_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
+        file_path = output_path / f"{execution_id}.json"
+        payload = {
+            "execution_id": execution_id,
+            "started_at": started_at,
+            "ended_at": ended_at,
+            "agent_id": self.id,
+            "status": final_status,
+            "request": raw_request,
+            "execution_log": [self._to_plain_data(item) for item in execution_log],
+            "final_result": self._to_plain_data(dict(final_result)),
+        }
+        file_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        logger.info(
+            "ManagerAgent(%s) wrote execution snapshot path=%s", self.id, file_path
+        )
+
+    def _to_plain_data(self, value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, Mapping):
+            return {str(k): self._to_plain_data(v) for k, v in value.items()}
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+            return [self._to_plain_data(v) for v in value]
+        if isinstance(value, Enum):
+            return value.value
+        if hasattr(value, "__dict__"):
+            return self._to_plain_data(vars(value))
+        return str(value)
+
+    def _build_execution_id(self) -> str:
+        return f"manager_exec_{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}_{uuid4().hex[:8]}"
+
+    def _utc_now(self) -> str:
+        return datetime.now(UTC).isoformat()
 
     def _normalize_step_input(self, *, step_type: str, step_input: Any) -> str:
         if isinstance(step_input, str) and step_input.strip():
