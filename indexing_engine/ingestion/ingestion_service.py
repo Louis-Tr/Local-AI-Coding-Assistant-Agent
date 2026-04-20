@@ -81,6 +81,8 @@ class IngestionService:
 
         Returns:
             Final IngestionResult for the current repository state.
+            :param repo_root:
+            :param repo_id:
         """
         previous_snapshot = self._snapshot_store.load(repo_root, repo_id=repo_id)
 
