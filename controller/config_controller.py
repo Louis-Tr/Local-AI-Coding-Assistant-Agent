@@ -47,12 +47,19 @@ class ConfigController:
 
     def _normalize_project_manager(self, config: dict[str, Any]) -> None:
         pm = _as_dict(config.setdefault("project_manager", {}))
+        top_level_execution_agents = _as_dict(config.get("execution_agents", {}))
+        pm_execution_agents = _as_dict(pm.get("execution_agents", {}))
+        if top_level_execution_agents and not pm_execution_agents:
+            pm["execution_agents"] = top_level_execution_agents
+
         default_model = str(pm.get("default_model") or pm.get("model") or "").strip()
         if not default_model:
             raise ValueError(
                 "Config field 'project_manager.default_model' (or 'project_manager.model') is required."
             )
         pm["default_model"] = default_model
+        if not str(pm.get("snapshot_dir") or "").strip():
+            raise ValueError("Config field 'project_manager.snapshot_dir' is required.")
         global_instruction = str(pm.get("system_instruction") or "").strip()
         pm["system_instruction"] = global_instruction
 
@@ -68,6 +75,27 @@ class ConfigController:
             self._normalize_pm_agent(pm, key, default_model, global_instruction)
 
         execution_agents = _as_dict(pm.get("execution_agents", {}))
+        if (
+            "coding_execution_agent" not in execution_agents
+            and "code_execution_agent" in execution_agents
+        ):
+            execution_agents["coding_execution_agent"] = execution_agents.pop(
+                "code_execution_agent"
+            )
+        if (
+            "testing_execution_agent" not in execution_agents
+            and "qa_agent" in execution_agents
+        ):
+            execution_agents["testing_execution_agent"] = execution_agents.pop(
+                "qa_agent"
+            )
+        if (
+            "architecture_instruction_agent" not in execution_agents
+            and "code_review_agent" in execution_agents
+        ):
+            execution_agents["architecture_instruction_agent"] = execution_agents.pop(
+                "code_review_agent"
+            )
         execution_agents.setdefault("default_model", default_model)
         for key in (
             "coding_execution_agent",
