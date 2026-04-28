@@ -36,7 +36,7 @@ def _apply_openai_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 class ContractModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", use_enum_values=True)
+    model_config = ConfigDict(extra="forbid")
 
     @classmethod
     def strict_json_schema(cls) -> dict[str, Any]:
