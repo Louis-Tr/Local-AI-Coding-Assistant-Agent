@@ -92,17 +92,23 @@ class BuildController:
             )
             return None
 
-        repo_root = str(config.get("repo_root", "")).strip()
+        repo_root = str(config.get("repo_root") or config.get("project_root") or "").strip()
         if not repo_root:
             raise ValueError(
-                "Config field 'repo_root' is required when index_engine exists."
+                "Config field 'project_root' (or 'repo_root') is required when index_engine exists."
             )
 
         snapshot_dir = _resolve_path(
             repo_root, str(index_engine_section.get("snapshot_dir", "")).strip()
         )
+        index_dir_value = str(
+            index_engine_section.get("index_dir")
+            or index_engine_section.get("index_store_dir")
+            or ""
+        ).strip()
         index_dir = _resolve_path(
-            repo_root, str(index_engine_section.get("index_dir", "")).strip()
+            repo_root,
+            index_dir_value,
         )
         if not snapshot_dir:
             raise ValueError("Config field 'index_engine.snapshot_dir' is required.")

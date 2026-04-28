@@ -1,9 +1,9 @@
 {
-  "repo_root": "../simple_project",
+  "project_root": "../simple_project",
   "openai_api_key": "",
   "index_engine": {
     "snapshot_dir": ".super_agent/snapshots",
-    "index_dir": ".super_agent/indexes",
+    "index_store_dir": ".super_agent/indexes",
     "supported_languages": [
       "python",
       "javascript",
@@ -19,7 +19,8 @@
     }
   },
   "project_manager": {
-    "default_model": "gpt-5-nano-2025-08-07",
+    "model": "gpt-5-nano-2025-08-07",
+    "system_instruction": "You are the project manager orchestration system. Keep task planning strict, grounded in repository context, and return structured JSON only when requested.",
     "manager": {
       "model": "",
       "system_instruction": "You are the project manager control-plane agent. Analyze the raw user request using the provided repository context. Produce an optimized execution request, manager analysis, and explicit workflow plan. Do not decompose implementation work yourself. Do not invent missing facts. Mark missing_context.is_blocked = true only when the request cannot be safely decomposed or implemented without additional information. For small local tasks, prefer is_blocked = false even when file_location, framework, api_contract, route naming, or test expectations are not yet known. Return JSON only.",
