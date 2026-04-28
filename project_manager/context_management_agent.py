@@ -246,8 +246,11 @@ Important:
         return items
 
     def _retrieve_single_need(self, need: ContextRetrievalNeed) -> Any:
+        if self.index_engine is None:
+            return None
+
         query = need.path or need.object_id or need.query
-        scope = need.scope
+        scope = need.scope.value if isinstance(need.scope, RetrievalScope) else need.scope
 
         for method_name in ("ask_context", "get_context_for_query", "assemble_context"):
             method = getattr(self.index_engine, method_name, None)
