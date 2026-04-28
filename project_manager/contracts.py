@@ -57,6 +57,10 @@ class ScopeLevel(ContractStrEnum):
     FILE = "file"
     UNIT = "unit"
 
+    @classmethod
+    def parse(cls, value: "ScopeLevel | str") -> "ScopeLevel":
+        return value if isinstance(value, cls) else cls(str(value).strip().lower())
+
 
 SCOPE_ORDER: tuple[str, ...] = ("system", "feature", "module", "file", "unit")
 NEXT_LOWER_SCOPE: dict[str, str | None] = {

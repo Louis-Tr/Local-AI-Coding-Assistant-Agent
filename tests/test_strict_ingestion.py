@@ -1,26 +1,13 @@
-EXPECTED_FILES = {
-    "src/app.py",
-    "src/api/user_api.py",
-    "src/core/base.py",
-    "src/services/user_service.py",
-    "tests/test_smoke.py",
-}
+from __future__ import annotations
+
+from indexing.scanner.models import FileStatus
+from indexing.scanner.repository_scanner import RepositoryScanner
 
 
 def test_ingestion_exact_files(simple_repo):
-    from indexing_engine.ingestion.ignore_manager import IgnoreManager
-    from indexing_engine.ingestion.language_detector import LanguageDetector
-    from indexing_engine.ingestion.file_hasher import FileHasher
-    from indexing_engine.ingestion.repo_scanner import RepoScanner
+    scan = RepositoryScanner().scan(simple_repo)
+    paths = {f.path for f in scan.files}
 
-    scanner = RepoScanner(
-        ignore_manager=IgnoreManager(),
-        language_detector=LanguageDetector(),
-        file_hasher=FileHasher(),
-    )
-    files = scanner.scan(str(simple_repo))
-    paths = {f.path for f in files}
-
-    assert paths == EXPECTED_FILES
-    assert all(f.language == "python" for f in files)
-    assert all(f.hash for f in files)
+    assert paths == {"api/routes.py", "main.py"}
+    assert all(f.language == "python" for f in scan.files)
+    assert all(f.status in {FileStatus.NEW, FileStatus.UNCHANGED} for f in scan.files)

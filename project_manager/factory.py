@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from .contracts import ScopeLevel
 from .config import ScopedProjectManagerConfig
 from .context_management_agent import ContextManagementAgent
 from .execution_agents import ArchitectureInstructionAgent, CodingExecutionAgent, DatabaseInstructionAgent, TestingExecutionAgent
@@ -20,8 +21,23 @@ class ScopedProjectManagerController:
     execution_agents: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def execute_request(self, **kwargs: Any) -> Any:
-        return self.manager_agent.execute_request(**kwargs)
+    def execute_request(
+        self,
+        *,
+        raw_user_request: str,
+        user_selected_scope: ScopeLevel | str | None = None,
+        scope: ScopeLevel | str | None = None,
+        extra_context: Mapping[str, Any] | None = None,
+    ) -> Any:
+        resolved_scope = user_selected_scope if user_selected_scope is not None else scope
+        if resolved_scope is None:
+            raise ValueError("Either 'user_selected_scope' or 'scope' is required.")
+
+        return self.manager_agent.execute_request(
+            raw_user_request=raw_user_request,
+            user_selected_scope=ScopeLevel.parse(resolved_scope),
+            extra_context=extra_context,
+        )
 
 
 def build_scoped_project_manager(*, config: Mapping[str, Any], llm_client: Any, index_engine: Any, metadata: Mapping[str, Any] | None = None) -> ScopedProjectManagerController:
