@@ -36,19 +36,25 @@ class ConfigController:
         return prepared
 
     def _validate_top_level(self, config: dict[str, Any]) -> None:
-        if not str(config.get("repo_root", "")).strip():
-            raise ValueError("Config field 'repo_root' is required.")
+        project_root = str(
+            config.get("project_root") or config.get("repo_root") or ""
+        ).strip()
+        if not project_root:
+            raise ValueError("Config field 'project_root' (or 'repo_root') is required.")
+        config["repo_root"] = project_root
         if not isinstance(config.get("project_manager"), dict):
             raise ValueError("Config field 'project_manager' must be an object.")
 
     def _normalize_project_manager(self, config: dict[str, Any]) -> None:
         pm = _as_dict(config.setdefault("project_manager", {}))
-        default_model = str(pm.get("default_model", "")).strip()
+        default_model = str(pm.get("default_model") or pm.get("model") or "").strip()
         if not default_model:
             raise ValueError(
-                "Config field 'project_manager.default_model' is required."
+                "Config field 'project_manager.default_model' (or 'project_manager.model') is required."
             )
         pm["default_model"] = default_model
+        global_instruction = str(pm.get("system_instruction") or "").strip()
+        pm["system_instruction"] = global_instruction
 
         if "task_decomposition_agent" not in pm and "task_decompose_agent" in pm:
             pm["task_decomposition_agent"] = pm.pop("task_decompose_agent")
@@ -59,7 +65,7 @@ class ConfigController:
             "task_decomposition_agent",
             "task_management_agent",
         ):
-            self._normalize_pm_agent(pm, key, default_model)
+            self._normalize_pm_agent(pm, key, default_model, global_instruction)
 
         execution_agents = _as_dict(pm.get("execution_agents", {}))
         execution_agents.setdefault("default_model", default_model)
@@ -71,18 +77,24 @@ class ConfigController:
         ):
             raw = _as_dict(execution_agents.get(key, {}))
             raw["model"] = str(raw.get("model") or execution_agents["default_model"])
-            raw["system_instruction"] = str(raw.get("system_instruction") or "")
+            raw["system_instruction"] = str(
+                raw.get("system_instruction") or global_instruction
+            )
             raw["enabled"] = bool(raw.get("enabled", True))
             execution_agents[key] = raw
         pm["execution_agents"] = execution_agents
         config["project_manager"] = pm
 
     def _normalize_pm_agent(
-        self, pm: dict[str, Any], key: str, default_model: str
+        self,
+        pm: dict[str, Any],
+        key: str,
+        default_model: str,
+        global_instruction: str,
     ) -> None:
         raw = _as_dict(pm.get(key, {}))
         raw["model"] = str(raw.get("model") or default_model)
-        raw["system_instruction"] = str(raw.get("system_instruction") or "")
+        raw["system_instruction"] = str(raw.get("system_instruction") or global_instruction)
 
         if key == "manager":
             raw["max_decomposition_depth"] = int(
@@ -99,6 +111,8 @@ class ConfigController:
         index_engine = _as_dict(config.get("index_engine", {}))
         if not index_engine:
             return
+        if "index_dir" not in index_engine and "index_store_dir" in index_engine:
+            index_engine["index_dir"] = index_engine["index_store_dir"]
         if not str(index_engine.get("snapshot_dir", "")).strip():
             raise ValueError("Config field 'index_engine.snapshot_dir' is required.")
         if not str(index_engine.get("index_dir", "")).strip():
