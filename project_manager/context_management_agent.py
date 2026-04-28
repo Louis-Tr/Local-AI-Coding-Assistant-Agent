@@ -47,10 +47,10 @@ class ContextManagementAgent:
         *,
         task_id: str,
         task_description: str,
-        scope: ScopeLevel | str,
+        scope: ScopeLevel,
         context_goal: str = "support unit-task check and possible decomposition",
     ) -> ContextPackage:
-        fixed_scope = scope if isinstance(scope, ScopeLevel) else ScopeLevel(str(scope))
+        fixed_scope = ScopeLevel.parse(scope)
         project_structure = self._get_project_structure_text()
 
         plan = self._plan_context(
