@@ -56,14 +56,10 @@ class ManagerAgent:
         self,
         *,
         raw_user_request: str,
-        user_selected_scope: ScopeLevel | str,
+        user_selected_scope: ScopeLevel,
         extra_context: Mapping[str, Any] | None = None,
     ) -> FinalWorkflowResult:
-        scope = (
-            user_selected_scope
-            if isinstance(user_selected_scope, ScopeLevel)
-            else ScopeLevel(str(user_selected_scope))
-        )
+        scope = ScopeLevel.parse(user_selected_scope)
         request_id = self._new_id("req")
         request_record = RequestRecord(
             request_id=request_id,

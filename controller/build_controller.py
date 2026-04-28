@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from LLM.factory import build_llm_client
+from .config_controller import ConfigController
 from indexing.orchestration.build_coordinator import IndexBuildCoordinator
 from indexing.storage import IndexRepository
 from project_manager.factory import (
@@ -65,6 +66,39 @@ class NewIndexContextAdapter:
 
 
 class BuildController:
+    @classmethod
+    def build_pipeline_from_file(
+        cls,
+        *,
+        config_path: str | Path,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        prepared_config = ConfigController().load_from_file(config_path)
+        return cls.build_pipeline(config=prepared_config, metadata=metadata)
+
+    @classmethod
+    def build_pipeline(
+        cls,
+        *,
+        config: Mapping[str, Any],
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        prepared_config = ConfigController().prepare_config(config)
+        controller = cls.build_project_manager_controller(
+            config=prepared_config,
+            metadata=metadata,
+        )
+        return {
+            "config": prepared_config,
+            "project_manager_controller": controller,
+            "manager_agent": controller.manager_agent,
+            "context_agent": controller.context_agent,
+            "task_decomposition_agent": controller.task_decomposition_agent,
+            "task_management_agent": controller.task_management_agent,
+            "execution_agents": controller.execution_agents,
+            "index_engine": controller.context_agent.index_engine,
+        }
+
     @classmethod
     def build_project_manager_controller(
         cls,

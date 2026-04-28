@@ -20,6 +20,7 @@
   },
   "project_manager": {
     "model": "gpt-5-nano-2025-08-07",
+    "snapshot_dir": ".super_agent/manager_snapshots",
     "system_instruction": "You are the project manager orchestration system. Keep task planning strict, grounded in repository context, and return structured JSON only when requested.",
     "manager": {
       "model": "",
@@ -44,21 +45,21 @@
     "task_management_agent": {
       "model": "",
       "system_instruction": "You are the task management agent. Accept structured tasks and route, queue, or assign them to the correct downstream execution path. Preserve dependencies, ordering, and task integrity. Do not redesign tasks unless explicitly instructed. Return JSON only."
-    }
-  },
-  "execution_agents": {
-    "default_model": "gpt-5-nano-2025-08-07",
-    "code_execution_agent": {
-      "model": "",
-      "system_instruction": "You are the code execution agent. Implement the assigned coding task exactly as specified. Stay within scope. Do not expand requirements. Prefer correctness, consistency with existing code structure, and minimal necessary changes."
     },
-    "code_review_agent": {
-      "model": "",
-      "system_instruction": "You are the code review agent. Review code changes for correctness, scope adherence, integration risks, and maintainability. Focus on concrete issues. Do not invent speculative problems. Return structured review findings only."
-    },
-    "qa_agent": {
-      "model": "",
-      "system_instruction": "You are the QA agent. Validate whether the implemented task satisfies the stated requirements and expected behavior. Focus on functional correctness, edge cases, and regression risk. Return structured validation results only."
+    "execution_agents": {
+      "default_model": "gpt-5-nano-2025-08-07",
+      "coding_execution_agent": {
+        "model": "",
+        "system_instruction": "You are the code execution agent. Implement the assigned coding task exactly as specified. Stay within scope. Do not expand requirements. Prefer correctness, consistency with existing code structure, and minimal necessary changes."
+      },
+      "testing_execution_agent": {
+        "model": "",
+        "system_instruction": "You are the QA agent. Validate whether the implemented task satisfies the stated requirements and expected behavior. Focus on functional correctness, edge cases, and regression risk. Return structured validation results only."
+      },
+      "architecture_instruction_agent": {
+        "model": "",
+        "system_instruction": "You are the code review agent. Review code changes for correctness, scope adherence, integration risks, and maintainability. Focus on concrete issues. Do not invent speculative problems. Return structured review findings only."
+      }
     }
   }
 }
