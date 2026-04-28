@@ -5,7 +5,6 @@ from typing import Protocol, Any
 import re
 
 from LLM.data_class import LLMRequest, LLMResponse, LLMUsage
-from openai import OpenAI
 
 
 class LLMProvider(Protocol):
@@ -107,6 +106,8 @@ class OpenAIProvider(BaseLLMProvider):
             default_model:
                 Default model to use when request.model is not set.
         """
+        from openai import OpenAI
+
         self.client = OpenAI(api_key=api_key)
         self.default_model = default_model
 
