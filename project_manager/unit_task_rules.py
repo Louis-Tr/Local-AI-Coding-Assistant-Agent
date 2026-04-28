@@ -65,7 +65,9 @@ class UnitTaskRuleEngine:
         "done when",
     )
 
-    def check(self, *, task: TaskNode, context_package: ContextPackage | None = None) -> UnitTaskCheckResult:
+    def check(
+        self, *, task: TaskNode, context_package: ContextPackage | None = None
+    ) -> UnitTaskCheckResult:
         text = f"{task.optimized_description or task.task_description} {task.expected_output}".strip()
         lowered = text.lower()
         failed: list[UnitRuleId] = []
@@ -92,7 +94,7 @@ class UnitTaskRuleEngine:
             failed.append(UnitRuleId.ONE_AGENT_NO_COORDINATION)
 
         is_unit = not failed and task.scope == ScopeLevel.UNIT
-        lower = NEXT_LOWER_SCOPE[task.scope.value]
+        lower = NEXT_LOWER_SCOPE[task.scope]
         blocked = bool(failed and lower is None)
 
         return UnitTaskCheckResult(
@@ -101,7 +103,11 @@ class UnitTaskRuleEngine:
             needs_decomposition=bool(failed and lower is not None),
             blocked=blocked,
             failed_rules=failed,
-            reason="Task satisfies all unit-task rules." if is_unit else self._reason(failed, task.scope),
+            reason=(
+                "Task satisfies all unit-task rules."
+                if is_unit
+                else self._reason(failed, task.scope)
+            ),
             recommended_next_scope=ScopeLevel(lower) if lower else None,
         )
 
@@ -113,17 +119,28 @@ class UnitTaskRuleEngine:
             return True
         if re.search(r"[\w./-]+\.(ts|tsx|js|jsx|py|java|go|rs)$", lowered):
             return True
-        return bool(re.search(r"\b(function|class|file|route|handler|schema|test)\b", lowered))
+        return bool(
+            re.search(r"\b(function|class|file|route|handler|schema|test)\b", lowered)
+        )
 
     def _has_one_clear_action(self, lowered: str) -> bool:
-        action_count = len(re.findall(r"\b(add|update|remove|rename|refactor|test|validate|implement|fix|register)\b", lowered))
+        action_count = len(
+            re.findall(
+                r"\b(add|update|remove|rename|refactor|test|validate|implement|fix|register)\b",
+                lowered,
+            )
+        )
         if action_count == 0:
             return False
-        if action_count > 1 and any(token in lowered for token in self.MULTI_ACTION_TOKENS):
+        if action_count > 1 and any(
+            token in lowered for token in self.MULTI_ACTION_TOKENS
+        ):
             return False
         return True
 
-    def _has_bounded_code_area(self, task: TaskNode, context_package: ContextPackage | None) -> bool:
+    def _has_bounded_code_area(
+        self, task: TaskNode, context_package: ContextPackage | None
+    ) -> bool:
         if task.target.path or task.target.symbol:
             return True
         if task.scope == ScopeLevel.UNIT:

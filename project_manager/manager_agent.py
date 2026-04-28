@@ -164,7 +164,7 @@ class ManagerAgent:
                 )
                 continue
 
-            if unit_check.blocked or NEXT_LOWER_SCOPE[task.scope.value] is None:
+            if unit_check.blocked or NEXT_LOWER_SCOPE[task.scope] is None:
                 blocked_tasks.append(
                     BlockedTask(
                         task_id=task.task_id,

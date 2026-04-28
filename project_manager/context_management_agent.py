@@ -314,9 +314,7 @@ Important:
         self, plan: ContextRetrievalPlan, review: ContextQualityReview
     ) -> ContextRetrievalPlan:
         needs = list(plan.needs)
-        seen = {
-            (need.scope.value, need.query, need.path, need.object_id) for need in needs
-        }
+        seen = {(need.scope, need.query, need.path, need.object_id) for need in needs}
         for i, query in enumerate(review.retry_queries, start=1):
             key = ("auto", query, None, None)
             if query and key not in seen:
