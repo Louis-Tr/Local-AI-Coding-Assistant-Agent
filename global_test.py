@@ -28,8 +28,8 @@ def main() -> None:
     )
 
     result = project_manager_controller.manager_agent.execute_request(
-        request="Adding cognito authentication to the API routes by implement validation access token with cognito public keys.",
-        extra_context={},
+        raw_user_request="Adding cognito authentication to the API routes by implement validation access token with cognito public keys.",
+        user_selected_scope="module",
     )
 
     print("\n=== RESULT ===")

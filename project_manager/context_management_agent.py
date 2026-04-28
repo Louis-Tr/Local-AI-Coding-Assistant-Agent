@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from .contracts import (
     ContextItem,
@@ -67,7 +67,9 @@ class ContextManagementAgent:
 
         for attempt in range(self.config.max_retries + 1):
             context_items = self._retrieve_plan(plan)
-            assembled = self._assemble_context(task_description, fixed_scope, plan, context_items)
+            assembled = self._assemble_context(
+                task_description, fixed_scope, plan, context_items
+            )
             last_review = self._review_quality(
                 task_description=task_description,
                 scope=fixed_scope,
@@ -75,7 +77,10 @@ class ContextManagementAgent:
                 assembled_context=assembled,
             )
 
-            if last_review.sufficient and last_review.confidence >= self.config.confidence_threshold:
+            if (
+                last_review.sufficient
+                and last_review.confidence >= self.config.confidence_threshold
+            ):
                 return ContextPackage(
                     task_id=task_id,
                     scope=fixed_scope,
@@ -231,7 +236,7 @@ Important:
                     reason=need.reason,
                     content=self._stringify(raw, limit=12000),
                     metadata={
-                        "retrieval_scope": need.scope.value,
+                        "retrieval_scope": need.scope,
                         "priority": need.priority,
                         "max_depth": need.max_depth,
                         "include_inbound_usage": need.include_inbound_usage,
@@ -242,7 +247,7 @@ Important:
 
     def _retrieve_single_need(self, need: ContextRetrievalNeed) -> Any:
         query = need.path or need.object_id or need.query
-        scope = need.scope.value
+        scope = need.scope
 
         for method_name in ("ask_context", "get_context_for_query", "assemble_context"):
             method = getattr(self.index_engine, method_name, None)
@@ -267,7 +272,11 @@ Important:
         return None
 
     def _get_project_structure_text(self) -> str:
-        for method_name in ("get_project_structure", "project_structure", "describe_project_structure"):
+        for method_name in (
+            "get_project_structure",
+            "project_structure",
+            "describe_project_structure",
+        ):
             method = getattr(self.index_engine, method_name, None)
             if callable(method):
                 return self._stringify(method(), limit=12000)
@@ -301,9 +310,13 @@ Important:
             )
         return "\n".join(parts)
 
-    def _expand_plan(self, plan: ContextRetrievalPlan, review: ContextQualityReview) -> ContextRetrievalPlan:
+    def _expand_plan(
+        self, plan: ContextRetrievalPlan, review: ContextQualityReview
+    ) -> ContextRetrievalPlan:
         needs = list(plan.needs)
-        seen = {(need.scope.value, need.query, need.path, need.object_id) for need in needs}
+        seen = {
+            (need.scope.value, need.query, need.path, need.object_id) for need in needs
+        }
         for i, query in enumerate(review.retry_queries, start=1):
             key = ("auto", query, None, None)
             if query and key not in seen:
