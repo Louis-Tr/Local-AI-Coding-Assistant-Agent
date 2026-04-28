@@ -1,4 +1,6 @@
+import json
 import logging
+from pprint import pprint
 
 from controller.build_controller import BuildController
 from controller.config_controller import ConfigController
@@ -7,6 +9,13 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+
+
+def pretty_print_result(result: object) -> None:
+    try:
+        print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
+    except TypeError:
+        pprint(result, sort_dicts=False, width=120)
 
 
 def main() -> None:
@@ -19,12 +28,12 @@ def main() -> None:
     )
 
     result = project_manager_controller.manager_agent.execute_request(
-        request="Create an login page with AWS Cognito authentication, minimal UI",
+        request="Adding cognito authentication to the API routes by implement validation access token with cognito public keys.",
         extra_context={},
     )
 
     print("\n=== RESULT ===")
-    print(result)
+    pretty_print_result(result)
 
 
 if __name__ == "__main__":

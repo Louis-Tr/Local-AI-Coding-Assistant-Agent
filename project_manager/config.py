@@ -1,62 +1,51 @@
-# app/project_manager/config.py
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
-DEFAULT_PM_AGENT_COUNT = 1
-DEFAULT_PM_MODEL = "gpt-5.4-mini-2026-03-17"
+from .context_management_agent import ContextManagementAgentConfig
+from .manager_agent import ManagerAgentConfig
+from .task_decomposition_agent import TaskDecompositionAgentConfig
 
-
-def _normalize_count(value: Any) -> int:
-    if value in (None, "", 0, "0"):
-        return DEFAULT_PM_AGENT_COUNT
-    try:
-        parsed = int(value)
-        return parsed if parsed > 0 else DEFAULT_PM_AGENT_COUNT
-    except (TypeError, ValueError):
-        return DEFAULT_PM_AGENT_COUNT
+DEFAULT_MODEL = "gpt-5.4-mini-2026-03-17"
 
 
-def _normalize_model(value: Any) -> str:
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return DEFAULT_PM_MODEL
-
-
-@dataclass(slots=True)
-class AgentModelConfig:
-    number: int = DEFAULT_PM_AGENT_COUNT
-    model: str = DEFAULT_PM_MODEL
+@dataclass(slots=True, frozen=True)
+class ScopedProjectManagerConfig:
+    manager: ManagerAgentConfig
+    context: ContextManagementAgentConfig
+    decomposition: TaskDecompositionAgentConfig
+    task_management: dict[str, Any]
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> "AgentModelConfig":
-        data = data or {}
+    def from_dict(cls, data: Mapping[str, Any]) -> "ScopedProjectManagerConfig":
+        pm = data.get("project_manager", {})  # ✅ ADD THIS
+
+        default_model = str(pm.get("default_model") or DEFAULT_MODEL)
+
+        manager = pm.get("manager") or {}
+        context = pm.get("context_management_agent") or {}
+        decomposition = pm.get("task_decomposition_agent") or {}
+        task_management = pm.get("task_management_agent") or {}
+
         return cls(
-            number=_normalize_count(data.get("number")),
-            model=_normalize_model(data.get("model")),
-        )
-
-
-@dataclass(slots=True)
-class ProjectManagerModelConfig:
-    manager_agent: AgentModelConfig
-    task_decomposition_agent: AgentModelConfig
-    context_management_agent: AgentModelConfig
-    task_management_agent: AgentModelConfig
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> "ProjectManagerModelConfig":
-        data = data or {}
-        return cls(
-            manager_agent=AgentModelConfig.from_dict(data.get("manager_agent")),
-            task_decomposition_agent=AgentModelConfig.from_dict(
-                data.get("task_decomposition_agent")
+            manager=ManagerAgentConfig(
+                model=str(manager.get("model") or default_model),
+                system_instruction=str(manager.get("system_instruction") or ""),
+                max_decomposition_depth=int(
+                    manager.get("max_decomposition_depth") or 8
+                ),
+                max_total_tasks=int(manager.get("max_total_tasks") or 64),
             ),
-            context_management_agent=AgentModelConfig.from_dict(
-                data.get("context_management_agent")
+            context=ContextManagementAgentConfig(
+                model=str(context.get("model") or default_model),
+                system_instruction=str(context.get("system_instruction") or ""),
+                confidence_threshold=float(context.get("confidence_threshold") or 0.8),
+                max_retries=int(context.get("max_retries") or 2),
             ),
-            task_management_agent=AgentModelConfig.from_dict(
-                data.get("task_management_agent")
+            decomposition=TaskDecompositionAgentConfig(
+                model=str(decomposition.get("model") or default_model),
+                system_instruction=str(decomposition.get("system_instruction") or ""),
             ),
+            task_management=task_management,  # ✅ FIXED
         )

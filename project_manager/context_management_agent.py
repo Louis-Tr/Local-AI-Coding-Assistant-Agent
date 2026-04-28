@@ -1,395 +1,347 @@
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass, field, asdict, is_dataclass
-from enum import Enum
-from pathlib import Path
-from typing import Any, Mapping, Optional
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
 
-from LLM.client import LLMClient
-from common.data_class import Agent, AgentStatus, DepartmentType
-from indexing_engine import IndexEngine
+from .contracts import (
+    ContextItem,
+    ContextItemType,
+    ContextPackage,
+    ContextQualityReview,
+    ContextRetrievalNeed,
+    ContextRetrievalPlan,
+    RetrievalScope,
+    ScopeLevel,
+)
+from .llm_utils import run_llm_json
 
 logger = logging.getLogger(__name__)
-
-
-class ContextManagementAgentStatus(str, Enum):
-    IDLE = "idle"
-    ANALYZING_TASK = "analyzing_task"
-    BUILDING_INDEX = "building_index"
-    GENERATING_GLOBAL_CONTEXT = "generating_global_context"
-    SELECTING_CONTEXT = "selecting_context"
-    SEARCHING_CONTEXT = "searching_context"
-    RETRIEVING_CONTEXT = "retrieving_context"
-    ASSEMBLING_CONTEXT = "assembling_context"
-    WAITING_FOR_INPUT = "waiting_for_input"
-    BLOCKED = "blocked"
 
 
 @dataclass(slots=True, frozen=True)
 class ContextManagementAgentConfig:
     model: str
-    system_instruction: str
-    context_response_schema: dict[str, Any]
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ContextManagementAgentConfig":
-        model = str(data.get("model", "")).strip()
-        if not model:
-            raise ValueError(
-                "context_management_agent config is missing required field 'model'."
-            )
-
-        response_schema = data.get("context_response_schema")
-        if not isinstance(response_schema, dict) or not response_schema:
-            raise ValueError(
-                "context_management_agent config is missing valid 'context_response_schema'."
-            )
-
-        return cls(
-            model=model,
-            system_instruction=str(data.get("system_instruction", "")).strip(),
-            context_response_schema=dict(response_schema),
-        )
+    system_instruction: str = ""
+    confidence_threshold: float = 0.8
+    max_retries: int = 2
 
 
 @dataclass(slots=True)
-class ContextManagementAgent(Agent):
-    department_type: DepartmentType = DepartmentType.PROJECT_MANAGER
-    status: AgentStatus = AgentStatus.IDLE
-    role: str = "context_management_agent"
+class ContextManagementAgent:
+    """
+    Boundary:
+    - Owns context retrieval and evidence quality.
+    - Does not decide request scope.
+    - Does not decompose tasks.
+    - Does not invent relationships outside retrieved index evidence.
+    """
 
-    llm_client: LLMClient | None = None
-    model_name: str | None = None
-    index_engine: IndexEngine | None = None
-    system_instruction: str = ""
-    context_response_schema: dict[str, Any] = field(default_factory=dict)
+    llm_client: Any
+    index_engine: Any
+    config: ContextManagementAgentConfig
 
-    context_status: ContextManagementAgentStatus = ContextManagementAgentStatus.IDLE
-
-    active_project_id: Optional[str] = None
-    active_workflow_id: Optional[str] = None
-    active_task_id: Optional[str] = None
-    active_query: Optional[str] = None
-
-    index_built: bool = False
-    global_context: dict[str, Any] | None = None
-
-    produced_context_ids: list[str] = field(default_factory=list)
-    relevant_file_paths: list[str] = field(default_factory=list)
-    retrieval_notes: list[str] = field(default_factory=list)
-
-    compact_global_context: dict[str, Any] | None = None
-    compact_global_context_key: str | None = None
-
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-    @classmethod
-    def build_from_config(
-        cls,
-        *,
-        config: Mapping[str, Any],
-        llm_client: LLMClient | None,
-        agent_id: str | None = None,
-        metadata: Optional[dict[str, Any]] = None,
-        index_engine: IndexEngine | None = None,
-    ) -> "ContextManagementAgent":
-        parsed = ContextManagementAgentConfig.from_dict(config)
-        return cls(
-            id=agent_id,
-            name="context_management_agent",
-            llm_client=llm_client,
-            model_name=parsed.model,
-            index_engine=index_engine,
-            system_instruction=parsed.system_instruction,
-            context_response_schema=parsed.context_response_schema,
-            metadata=metadata or {},
-        )
-
-    def set_active_task(self, task_id: str) -> None:
-        self.active_task_id = task_id
-        self.assigned_task_id = task_id
-        self.context_status = ContextManagementAgentStatus.ANALYZING_TASK
-        self.status = AgentStatus.WORKING
-
-    def set_query(self, query: str) -> None:
-        self.active_query = query
-
-    def start_index_build(self) -> None:
-        self.context_status = ContextManagementAgentStatus.BUILDING_INDEX
-        self.status = AgentStatus.WORKING
-
-    def start_generate_global_context(self) -> None:
-        self.context_status = ContextManagementAgentStatus.GENERATING_GLOBAL_CONTEXT
-        self.status = AgentStatus.WORKING
-
-    def start_selecting_context(self) -> None:
-        self.context_status = ContextManagementAgentStatus.SELECTING_CONTEXT
-        self.status = AgentStatus.WORKING
-
-    def start_search(self) -> None:
-        self.context_status = ContextManagementAgentStatus.SEARCHING_CONTEXT
-        self.status = AgentStatus.WORKING
-
-    def start_retrieval(self) -> None:
-        self.context_status = ContextManagementAgentStatus.RETRIEVING_CONTEXT
-        self.status = AgentStatus.WORKING
-
-    def start_assembly(self) -> None:
-        self.context_status = ContextManagementAgentStatus.ASSEMBLING_CONTEXT
-        self.status = AgentStatus.WORKING
-
-    def wait_for_input(self) -> None:
-        self.context_status = ContextManagementAgentStatus.WAITING_FOR_INPUT
-        self.status = AgentStatus.WAITING
-
-    def mark_blocked(self) -> None:
-        self.context_status = ContextManagementAgentStatus.BLOCKED
-        self.status = AgentStatus.BLOCKED
-
-    def mark_index_built(self) -> None:
-        self.index_built = True
-
-    def reset(self) -> None:
-        self.context_status = ContextManagementAgentStatus.IDLE
-        self.status = AgentStatus.IDLE
-        self.assigned_task_id = None
-        self.active_task_id = None
-        self.active_query = None
-
-    def add_context_id(self, context_id: str) -> None:
-        if context_id not in self.produced_context_ids:
-            self.produced_context_ids.append(context_id)
-
-    def add_relevant_file(self, file_path: str) -> None:
-        if file_path not in self.relevant_file_paths:
-            self.relevant_file_paths.append(file_path)
-
-    def add_note(self, note: str) -> None:
-        self.retrieval_notes.append(note)
-
-    def _ensure_index_ready(self) -> bool:
-        if self.index_engine is None:
-            logger.warning("ContextManagementAgent(%s) missing index_engine", self.id)
-            return False
-
-        if self.index_built:
-            return True
-
-        self.start_index_build()
-        logger.info("ContextManagementAgent(%s) building indexes", self.id)
-        self.index_engine.build_indexes()
-        self.mark_index_built()
-        return True
-
-    def _build_compact_global_context_key(self) -> str:
-        if self.index_engine is None:
-            return "no_index_engine"
-        return str(self.index_engine.config.index_dir_path)
-
-    def _to_plain_data(self, value: Any) -> Any:
-        if value is None or isinstance(value, (str, int, float, bool)):
-            return value
-        if isinstance(value, Path):
-            return str(value)
-        if isinstance(value, dict):
-            return {str(k): self._to_plain_data(v) for k, v in value.items()}
-        if isinstance(value, (list, tuple, set)):
-            return [self._to_plain_data(v) for v in value]
-        if is_dataclass(value):
-            return self._to_plain_data(asdict(value))
-        if hasattr(value, "__dict__"):
-            return self._to_plain_data(vars(value))
-        return str(value)
-
-    def _json_safe_result(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self._to_plain_data(payload)
-
-    def generate_global_context(self) -> dict[str, Any] | None:
-        logger.info("ContextManagementAgent(%s) generate_global_context", self.id)
-        if not self._ensure_index_ready():
-            return None
-
-        self.start_generate_global_context()
-        queries = [
-            "main entrypoint application flow",
-            "core services and business logic",
-            "important tests and validation flow",
-        ]
-
-        retrievals = [self.index_engine.retrieve(query) for query in queries]
-        assemblies = [self.index_engine.assemble(query) for query in queries]
-
-        self.global_context = self._json_safe_result(
-            {
-                "queries": queries,
-                "retrievals": retrievals,
-                "assemblies": assemblies,
-            }
-        )
-
-        self.reset()
-        return self.global_context
-
-    def generate_compact_global_context(self) -> dict[str, Any] | None:
-        logger.info(
-            "ContextManagementAgent(%s) generate_compact_global_context", self.id
-        )
-        if not self._ensure_index_ready():
-            return None
-
-        queries = ["main entrypoint", "core services", "test flow"]
-        summary: dict[str, Any] = {
-            "repo_summary": "",
-            "entrypoints": [],
-            "core_modules": [],
-            "test_modules": [],
-            "conventions": [],
-        }
-
-        seen_files: set[str] = set()
-        for query in queries:
-            retrieval = self.index_engine.retrieve(query)
-            candidates = getattr(retrieval, "candidates", [])[:3]
-            for candidate in candidates:
-                file_path = getattr(candidate, "file_path", "")
-                if not file_path or file_path in seen_files:
-                    continue
-                seen_files.add(file_path)
-                lowered = file_path.lower()
-                if "test" in lowered:
-                    summary["test_modules"].append(file_path)
-                elif "app" in lowered or "api" in lowered:
-                    summary["entrypoints"].append(file_path)
-                else:
-                    summary["core_modules"].append(file_path)
-
-        summary["entrypoints"] = summary["entrypoints"][:3]
-        summary["core_modules"] = summary["core_modules"][:5]
-        summary["test_modules"] = summary["test_modules"][:3]
-        summary["repo_summary"] = (
-            f"Entrypoints: {', '.join(summary['entrypoints']) or 'N/A'} | "
-            f"Core: {', '.join(summary['core_modules']) or 'N/A'} | "
-            f"Tests: {', '.join(summary['test_modules']) or 'N/A'}"
-        )
-
-        self.compact_global_context = summary
-        self.compact_global_context_key = self._build_compact_global_context_key()
-        self.reset()
-        return summary
-
-    def get_compact_global_context(self) -> dict[str, Any] | None:
-        cache_key = self._build_compact_global_context_key()
-        if (
-            self.compact_global_context is not None
-            and self.compact_global_context_key == cache_key
-        ):
-            return self.compact_global_context
-        return self.generate_compact_global_context()
-
-    def get_initial_analysis_context(
+    def gather_context_for_task(
         self,
         *,
-        request: str,
-        mode: str = "compact",
-    ) -> dict[str, Any] | None:
-        logger.info(
-            "ContextManagementAgent(%s) get_initial_analysis_context mode=%s",
-            self.id,
-            mode,
+        task_id: str,
+        task_description: str,
+        scope: ScopeLevel | str,
+        context_goal: str = "support unit-task check and possible decomposition",
+    ) -> ContextPackage:
+        fixed_scope = scope if isinstance(scope, ScopeLevel) else ScopeLevel(str(scope))
+        project_structure = self._get_project_structure_text()
+
+        plan = self._plan_context(
+            task_id=task_id,
+            task_description=task_description,
+            scope=fixed_scope,
+            context_goal=context_goal,
+            project_structure=project_structure,
         )
-        self.set_active_task(f"initial_analysis_{mode}")
-        self.set_query(request)
-        try:
-            if mode == "compact":
-                compact = self.get_compact_global_context()
-                return self._json_safe_result(
-                    {
-                        "request": request,
-                        "context_mode": "compact",
-                        "compact_global_context": compact,
-                        "source": "context_agent",
-                    }
+
+        last_review: ContextQualityReview | None = None
+        context_items: list[ContextItem] = []
+        assembled = ""
+
+        for attempt in range(self.config.max_retries + 1):
+            context_items = self._retrieve_plan(plan)
+            assembled = self._assemble_context(task_description, fixed_scope, plan, context_items)
+            last_review = self._review_quality(
+                task_description=task_description,
+                scope=fixed_scope,
+                plan=plan,
+                assembled_context=assembled,
+            )
+
+            if last_review.sufficient and last_review.confidence >= self.config.confidence_threshold:
+                return ContextPackage(
+                    task_id=task_id,
+                    scope=fixed_scope,
+                    retrieval_plan=plan,
+                    context_items=context_items,
+                    assembled_context=assembled,
+                    missing_context=last_review.missing_context,
+                    confidence=last_review.confidence,
+                    sufficient=True,
+                    outside_scope_context_required=last_review.outside_scope_context_required,
                 )
 
-            global_context = self.generate_global_context()
-            return self._json_safe_result(
-                {
-                    "request": request,
-                    "context_mode": "global",
-                    "global_context": global_context,
-                    "source": "context_agent",
-                }
+            if attempt >= self.config.max_retries or not last_review.retry_queries:
+                break
+
+            plan = self._expand_plan(plan, last_review)
+
+        review = last_review or ContextQualityReview(confidence=0, sufficient=False)
+        return ContextPackage(
+            task_id=task_id,
+            scope=fixed_scope,
+            retrieval_plan=plan,
+            context_items=context_items,
+            assembled_context=assembled,
+            missing_context=review.missing_context,
+            confidence=review.confidence,
+            sufficient=False,
+            outside_scope_context_required=review.outside_scope_context_required,
+        )
+
+    def _plan_context(
+        self,
+        *,
+        task_id: str,
+        task_description: str,
+        scope: ScopeLevel,
+        context_goal: str,
+        project_structure: str,
+    ) -> ContextRetrievalPlan:
+        prompt = f"""
+You are the ContextManagementAgent.
+
+Fixed task scope chosen by user:
+{scope.value}
+
+Task:
+{task_description}
+
+Context goal:
+{context_goal}
+
+Project structure:
+{project_structure[:12000]}
+
+Return JSON only.
+
+Rules:
+- Do not change the task scope.
+- Do not decompose the task.
+- Do not invent files/functions.
+- Prefer exact paths or names visible in project structure.
+- Return minimal retrieval needs, but enough for safe task checking/decomposition.
+
+JSON must match the provided schema.
+"""
+        parsed, _raw = run_llm_json(
+            llm_client=self.llm_client,
+            model=self.config.model,
+            name="project_manager_scoped.context.plan",
+            system_context=self.config.system_instruction or "Return valid JSON only.",
+            task_prompt=prompt,
+            response_schema=ContextRetrievalPlan.strict_json_schema(),
+        )
+
+        # Hard guardrail: force task_id and fixed scope from caller.
+        parsed["task_id"] = task_id
+        parsed["task_description"] = task_description
+        parsed["fixed_task_scope"] = scope.value
+
+        plan = ContextRetrievalPlan.model_validate(parsed)
+        if not plan.needs:
+            plan = ContextRetrievalPlan(
+                task_id=task_id,
+                task_description=task_description,
+                fixed_task_scope=scope,
+                reasoning_summary="Fallback retrieval need from task text.",
+                needs=[
+                    ContextRetrievalNeed(
+                        scope=self._retrieval_scope_for_task_scope(scope),
+                        query=task_description,
+                        reason="fallback task query",
+                    )
+                ],
             )
-        finally:
-            self.reset()
+        return plan
 
-    def search_context(self, query: str) -> dict[str, Any] | None:
-        logger.info(
-            "ContextManagementAgent(%s) search_context query=%r", self.id, query
+    def _review_quality(
+        self,
+        *,
+        task_description: str,
+        scope: ScopeLevel,
+        plan: ContextRetrievalPlan,
+        assembled_context: str,
+    ) -> ContextQualityReview:
+        prompt = f"""
+You are a strict context sufficiency judge.
+
+Fixed user-selected task scope:
+{scope.value}
+
+Task:
+{task_description}
+
+Retrieval plan:
+{json.dumps(plan.to_payload(), ensure_ascii=False, indent=2)}
+
+Retrieved context:
+{assembled_context[:20000]}
+
+Return JSON only.
+
+Judge if the context is enough to:
+- identify target area
+- understand existing pattern
+- know dependencies
+- know input/output contracts
+- support unit-task check or one-level decomposition
+
+Important:
+- If missing context is outside the fixed task scope, set outside_scope_context_required=true.
+- Do not recommend changing/upgrading scope.
+"""
+        parsed, _raw = run_llm_json(
+            llm_client=self.llm_client,
+            model=self.config.model,
+            name="project_manager_scoped.context.review",
+            system_context=self.config.system_instruction or "Return valid JSON only.",
+            task_prompt=prompt,
+            response_schema=ContextQualityReview.strict_json_schema(),
         )
-        self.set_query(query)
-        if not self._ensure_index_ready():
-            return None
+        return ContextQualityReview.model_validate(parsed)
 
-        self.start_search()
-        retrieval = self.index_engine.retrieve(query)
-        self.reset()
-        return self._json_safe_result({"query": query, "retrieval": retrieval})
-
-    def retrieve_context(self, query: str) -> dict[str, Any] | None:
-        logger.info(
-            "ContextManagementAgent(%s) retrieve_context query=%r", self.id, query
-        )
-        self.set_query(query)
-        if not self._ensure_index_ready():
-            return None
-
-        self.start_retrieval()
-        retrieval = self.index_engine.retrieve(query)
-        self.start_assembly()
-        assembly = self.index_engine.assemble(query)
-        self.reset()
-        return self._json_safe_result(
-            {
-                "query": query,
-                "retrieval": retrieval,
-                "assembly": assembly,
-            }
-        )
-
-    def gather_context(self, task_id: str, query: str) -> dict[str, Any] | None:
-        self.set_active_task(task_id)
-        self.set_query(query)
-        try:
-            if not self._ensure_index_ready():
-                return None
-
-            compact_global_context = self.get_compact_global_context()
-            context_result = self.retrieve_context(query)
-            if context_result is None:
-                return self._json_safe_result(
-                    {
-                        "task_id": task_id,
-                        "request": query,
-                        "refined_query": query,
-                        "compact_global_context": compact_global_context,
-                        "retrieval": None,
-                        "assembly": None,
-                        "source": "context_agent_empty",
-                    }
+    def _retrieve_plan(self, plan: ContextRetrievalPlan) -> list[ContextItem]:
+        items: list[ContextItem] = []
+        for need in sorted(plan.needs, key=lambda item: item.priority):
+            raw = self._retrieve_single_need(need)
+            items.append(
+                ContextItem(
+                    type=self._context_item_type(need.scope),
+                    source_id=need.object_id or need.path or need.query,
+                    path=need.path,
+                    symbol=need.object_id,
+                    reason=need.reason,
+                    content=self._stringify(raw, limit=12000),
+                    metadata={
+                        "retrieval_scope": need.scope.value,
+                        "priority": need.priority,
+                        "max_depth": need.max_depth,
+                        "include_inbound_usage": need.include_inbound_usage,
+                    },
                 )
-
-            return self._json_safe_result(
-                {
-                    "task_id": task_id,
-                    "request": query,
-                    "refined_query": query,
-                    "compact_global_context": compact_global_context,
-                    "retrieval": context_result.get("retrieval"),
-                    "assembly": context_result.get("assembly"),
-                    "source": "context_agent",
-                }
             )
-        finally:
-            self.reset()
+        return items
+
+    def _retrieve_single_need(self, need: ContextRetrievalNeed) -> Any:
+        query = need.path or need.object_id or need.query
+        scope = need.scope.value
+
+        for method_name in ("ask_context", "get_context_for_query", "assemble_context"):
+            method = getattr(self.index_engine, method_name, None)
+            if callable(method):
+                for kwargs in (
+                    {"query": query, "scope": scope, "max_depth": need.max_depth},
+                    {"question": query, "scope": scope},
+                    {"query": query},
+                ):
+                    try:
+                        return method(**kwargs)
+                    except TypeError:
+                        continue
+
+        retrieve = getattr(self.index_engine, "retrieve", None)
+        if callable(retrieve):
+            try:
+                return retrieve(query, scope=scope)
+            except TypeError:
+                return retrieve(query)
+
+        return None
+
+    def _get_project_structure_text(self) -> str:
+        for method_name in ("get_project_structure", "project_structure", "describe_project_structure"):
+            method = getattr(self.index_engine, method_name, None)
+            if callable(method):
+                return self._stringify(method(), limit=12000)
+        return ""
+
+    def _assemble_context(
+        self,
+        task_description: str,
+        scope: ScopeLevel,
+        plan: ContextRetrievalPlan,
+        items: Sequence[ContextItem],
+    ) -> str:
+        parts = [
+            "# Context Package",
+            f"task: {task_description}",
+            f"fixed_scope: {scope.value}",
+            "",
+            "## Retrieval Plan",
+            json.dumps(plan.to_payload(), ensure_ascii=False, indent=2),
+            "",
+            "## Retrieved Items",
+        ]
+        for idx, item in enumerate(items, start=1):
+            parts.extend(
+                [
+                    "",
+                    f"### Item {idx}: {item.type} | {item.source_id}",
+                    f"reason: {item.reason}",
+                    item.content,
+                ]
+            )
+        return "\n".join(parts)
+
+    def _expand_plan(self, plan: ContextRetrievalPlan, review: ContextQualityReview) -> ContextRetrievalPlan:
+        needs = list(plan.needs)
+        seen = {(need.scope.value, need.query, need.path, need.object_id) for need in needs}
+        for i, query in enumerate(review.retry_queries, start=1):
+            key = ("auto", query, None, None)
+            if query and key not in seen:
+                needs.append(
+                    ContextRetrievalNeed(
+                        scope=RetrievalScope.AUTO,
+                        query=query,
+                        reason="retry query from context quality review",
+                        priority=100 + i,
+                    )
+                )
+                seen.add(key)
+        return plan.model_copy(update={"needs": needs})
+
+    def _retrieval_scope_for_task_scope(self, scope: ScopeLevel) -> RetrievalScope:
+        return {
+            ScopeLevel.SYSTEM: RetrievalScope.PROJECT,
+            ScopeLevel.FEATURE: RetrievalScope.MODULE,
+            ScopeLevel.MODULE: RetrievalScope.MODULE,
+            ScopeLevel.FILE: RetrievalScope.FILE,
+            ScopeLevel.UNIT: RetrievalScope.FUNCTION,
+        }[scope]
+
+    def _context_item_type(self, scope: RetrievalScope) -> ContextItemType:
+        return {
+            RetrievalScope.PROJECT: ContextItemType.PROJECT,
+            RetrievalScope.MODULE: ContextItemType.MODULE,
+            RetrievalScope.FILE: ContextItemType.FILE,
+            RetrievalScope.FUNCTION: ContextItemType.FUNCTION,
+            RetrievalScope.AUTO: ContextItemType.SUMMARY,
+        }[scope]
+
+    def _stringify(self, value: Any, *, limit: int) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value[:limit]
+        try:
+            return json.dumps(value, ensure_ascii=False, indent=2, default=str)[:limit]
+        except Exception:
+            return str(value)[:limit]
