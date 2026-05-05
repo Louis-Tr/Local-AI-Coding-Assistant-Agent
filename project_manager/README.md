@@ -1,33 +1,67 @@
-# Scoped Project Manager Module
+# Deterministic Web/App Project Manager
 
 Core rule:
 
 ```text
-User controls request scope.
-Manager never infers or upgrades scope.
-System only checks whether a task is executable as a unit task.
+User does not provide scope.
+Manager infers starting TaskLevel from global project context.
+LLM proposes analysis/decomposition.
+Deterministic router/validator decides workflow.
+CodingAgent only receives atomic_change tasks.
 ```
 
-## Files
+## Workflow
 
-- `contracts.py`: all shared data shapes and strict OpenAI-compatible JSON schemas.
-- `llm_utils.py`: LLM JSON-call adapter.
-- `unit_task_rules.py`: deterministic unit-task rule engine.
-- `context_management_agent.py`: scoped context retrieval + quality review.
-- `task_decomposition_agent.py`: exactly one-level-lower decomposition.
-- `manager_agent.py`: orchestration loop.
-- `config.py`: config data shapes.
-- `factory.py`: builds and wires all agents.
+```text
+raw user request
+→ ContextManagementAgent.gather_global_context()
+→ ManagerAgent._analyze_request()
+→ root TaskNode(task_level inferred)
+→ deterministic route
+→ one-level decomposition when needed
+→ per-task context retrieval from rewritten indexing system
+→ atomic readiness validation
+→ CodingAgent.generate_code() for atomic_change only
+→ TaskManagementAgent.accept_atomic_tasks()
+→ FinalWorkflowResult
+```
 
-## LLM calls
+## Deterministic model
 
-1. `ContextManagementAgent._plan_context`
-   - schema: `ContextRetrievalPlan`
-2. `ContextManagementAgent._review_quality`
-   - schema: `ContextQualityReview`
-3. `ManagerAgent._optimize_task`
-   - schema: `RequestOptimizationResult`
-4. `TaskDecompositionAgent.decompose_one_level`
-   - schema: `DecompositionResult`
+```text
+TaskLevel: request | feature | change_set | atomic_change
+AppLayer: frontend | backend | database | shared | test | config | infra | unknown
+TargetType: route | service | repository | schema | dto | component | hook | state | api_client | migration | table | test_case | config | registration | package | ...
+Operation: create | modify | delete | register | validate | test | inspect | rename | move | refactor | none
+```
 
-The deterministic unit-task rule engine does not call LLM.
+## Required indexing system
+
+This manager expects the rewritten web/app indexing controller with:
+
+```python
+get_agent_context(task_description, task_level, layers, target_types, ...)
+retrieve_context(ContextRetrievalRequest)
+get_project_structure()
+get_project_context()
+get_layer_context(layer)
+get_file_context(path)
+get_symbol_context(symbol)
+get_route_context(route_path, route_method=None)
+get_schema_context(schema_name)
+get_table_context(table_name)
+search_by_target(...)
+```
+
+## Changed files
+
+```text
+contracts.py
+context_management_agent.py
+manager_agent.py
+task_decomposition_agent.py
+task_management_agent.py
+coding_agent.py
+factory.py
+README.md
+```

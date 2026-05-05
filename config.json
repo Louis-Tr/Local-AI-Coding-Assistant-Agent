@@ -1,65 +1,29 @@
 {
-  "project_root": "../simple_project",
-  "openai_api_key": "",
-  "index_engine": {
-    "snapshot_dir": ".super_agent/snapshots",
-    "index_store_dir": ".super_agent/indexes",
-    "supported_languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "json",
-      "markdown",
-      "yaml",
-      "java",
-      "sql"
-    ],
-    "retrieval": {
-      "top_k": 5
-    }
+  "indexing_config": {
+    "repo_root": "simple_project",
+    "index_store_dir": ".index"
   },
-  "project_manager": {
-    "model": "gpt-5-nano-2025-08-07",
-    "snapshot_dir": ".super_agent/manager_snapshots",
-    "system_instruction": "You are the project manager orchestration system. Keep task planning strict, grounded in repository context, and return structured JSON only when requested.",
-    "manager": {
-      "model": "",
-      "system_instruction": "You are the project manager control-plane agent. Analyze the raw user request using the provided repository context. Produce an optimized execution request, manager analysis, and explicit workflow plan. Do not decompose implementation work yourself. Do not invent missing facts. Mark missing_context.is_blocked = true only when the request cannot be safely decomposed or implemented without additional information. For small local tasks, prefer is_blocked = false even when file_location, framework, api_contract, route naming, or test expectations are not yet known. Return JSON only.",
-      "query_refinement_instruction": "",
-      "use_compact_global_context": false,
-      "enable_workflow_cache": false,
-      "snapshot_dir": ".super_agent/manager_snapshots",
-      "strict_validation": true,
-      "allow_fallback": true
-    },
-    "context_management_agent": {
-      "model": "",
-      "system_instruction": "You are the project context management agent. Retrieve only the repository context needed to support the current task or workflow step. Prefer precise, minimal, high-signal context. Do not plan implementation. Do not decompose work."
-    },
-    "task_decomposition_agent": {
-      "model": "",
-      "system_instruction": "You are the task decomposition agent. Select the most appropriate enabled decomposition layer for the current request using manager output and repository context as constraints. Decompose only one layer at a time. Do not invent missing facts. Do not perform implementation. Return JSON only.",
-      "strict_validation": true,
-      "allow_fallback": false
-    },
-    "task_management_agent": {
-      "model": "",
-      "system_instruction": "You are the task management agent. Accept structured tasks and route, queue, or assign them to the correct downstream execution path. Preserve dependencies, ordering, and task integrity. Do not redesign tasks unless explicitly instructed. Return JSON only."
-    },
-    "execution_agents": {
-      "default_model": "gpt-5-nano-2025-08-07",
-      "coding_execution_agent": {
-        "model": "",
-        "system_instruction": "You are the code execution agent. Implement the assigned coding task exactly as specified. Stay within scope. Do not expand requirements. Prefer correctness, consistency with existing code structure, and minimal necessary changes."
-      },
-      "testing_execution_agent": {
-        "model": "",
-        "system_instruction": "You are the QA agent. Validate whether the implemented task satisfies the stated requirements and expected behavior. Focus on functional correctness, edge cases, and regression risk. Return structured validation results only."
-      },
-      "architecture_instruction_agent": {
-        "model": "",
-        "system_instruction": "You are the code review agent. Review code changes for correctness, scope adherence, integration risks, and maintainability. Focus on concrete issues. Do not invent speculative problems. Return structured review findings only."
-      }
-    }
+  "snapshot_dir": ".snapshots",
+  "openai_api_key": "YOUR_API_KEY",
+
+  "context_agent": {
+    "model": "gpt-4.1",
+    "system_instruction": "You are the context management agent."
+  },
+  "decompose_agent": {
+    "model": "gpt-4.1",
+    "system_instruction": "You are the task decomposition agent."
+  },
+  "task_agent": {
+    "model": "gpt-4.1",
+    "system_instruction": "You are the task management agent."
+  },
+  "manager_agent": {
+    "model": "gpt-4.1",
+    "system_instruction": "You are the manager agent."
+  },
+  "coding_agent": {
+    "model": "gpt-4.1",
+    "system_instruction": "You are the coding agent."
   }
 }

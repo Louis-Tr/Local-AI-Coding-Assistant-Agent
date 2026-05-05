@@ -1,87 +1,71 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Mapping
-
-from .context_management_agent import ContextManagementAgentConfig
-from .execution_agents import ExecutionAgentConfig
-from .manager_agent import ManagerAgentConfig
-from .task_decomposition_agent import TaskDecompositionAgentConfig
-
-DEFAULT_MODEL = "gpt-5.4-mini-2026-03-17"
 
 
 @dataclass(slots=True, frozen=True)
-class ScopedProjectManagerConfig:
-    manager: ManagerAgentConfig
-    context: ContextManagementAgentConfig
-    decomposition: TaskDecompositionAgentConfig
-    task_management: dict[str, Any]
-    execution_agents: dict[str, ExecutionAgentConfig]
+class IndexingConfig:
+    repo_root: str
+    index_store_dir: str
+
+
+@dataclass(slots=True, frozen=True)
+class AgentConfig:
+    model: str = ""
+    system_instruction: str = ""
+    enabled: bool = True
+
+
+@dataclass(slots=True, frozen=True)
+class ProjectConfig:
+    indexing_config: IndexingConfig
+    snapshot_dir: str = ".snapshots"
+    openai_api_key: str = ""
+    context_agent: AgentConfig = field(default_factory=AgentConfig)
+    decompose_agent: AgentConfig = field(default_factory=AgentConfig)
+    task_agent: AgentConfig = field(default_factory=AgentConfig)
+    manager_agent: AgentConfig = field(default_factory=AgentConfig)
+    coding_agent: AgentConfig = field(default_factory=AgentConfig)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ScopedProjectManagerConfig":
-        pm = (
-            data.get("project_manager")
-            if isinstance(data.get("project_manager"), Mapping)
-            else data
-        )
-        pm = pm if isinstance(pm, Mapping) else {}
-        default_model = str(pm.get("default_model") or pm.get("model") or DEFAULT_MODEL)
-        global_instruction = str(pm.get("system_instruction") or "")
-
-        manager = pm.get("manager") or {}
-        context = pm.get("context_management_agent") or {}
-        decomposition = pm.get("task_decomposition_agent") or {}
-        task_management = pm.get("task_management_agent") or {}
-        execution_agents = pm.get("execution_agents") or {}
-
-        execution_default_model = str(
-            execution_agents.get("default_model") or default_model
-        )
-
-        def execution_agent_config(key: str) -> ExecutionAgentConfig:
-            raw = execution_agents.get(key) or {}
-            return ExecutionAgentConfig(
-                model=str(raw.get("model") or execution_default_model),
-                system_instruction=str(
-                    raw.get("system_instruction") or global_instruction
-                ),
-                enabled=bool(raw.get("enabled", True)),
-            )
-
+    def from_dict(cls, data: Mapping[str, Any]) -> "ProjectConfig":
+        indexing = data.get("indexing_config") or {}
         return cls(
-            manager=ManagerAgentConfig(
-                model=str(manager.get("model") or default_model),
-                system_instruction=str(
-                    manager.get("system_instruction") or global_instruction
-                ),
-                max_decomposition_depth=int(
-                    manager.get("max_decomposition_depth") or 8
-                ),
-                max_total_tasks=int(manager.get("max_total_tasks") or 64),
+            indexing_config=IndexingConfig(
+                repo_root=str(indexing.get("repo_root", "")),
+                index_store_dir=str(indexing.get("index_store_dir", ".index")),
             ),
-            context=ContextManagementAgentConfig(
-                model=str(context.get("model") or default_model),
-                system_instruction=str(
-                    context.get("system_instruction") or global_instruction
-                ),
-                confidence_threshold=float(context.get("confidence_threshold") or 0.8),
-                max_retries=int(context.get("max_retries") or 2),
-            ),
-            decomposition=TaskDecompositionAgentConfig(
-                model=str(decomposition.get("model") or default_model),
-                system_instruction=str(
-                    decomposition.get("system_instruction") or global_instruction
-                ),
-            ),
-            task_management=task_management,
-            execution_agents={
-                "coding_execution_agent": execution_agent_config("coding_execution_agent"),
-                "database_instruction_agent": execution_agent_config("database_instruction_agent"),
-                "architecture_instruction_agent": execution_agent_config(
-                    "architecture_instruction_agent"
-                ),
-                "testing_execution_agent": execution_agent_config("testing_execution_agent"),
-            },
+            snapshot_dir=str(data.get("snapshot_dir", ".snapshots")),
+            openai_api_key=str(data.get("openai_api_key", "")),
+            context_agent=_agent(data.get("context_agent")),
+            decompose_agent=_agent(data.get("decompose_agent")),
+            task_agent=_agent(data.get("task_agent")),
+            manager_agent=_agent(data.get("manager_agent")),
+            coding_agent=_agent(data.get("coding_agent") or data.get("execution_agent") or data.get("manager_agent")),
+            metadata=dict(data.get("metadata") or {}),
         )
+
+    @classmethod
+    def load_from_file(cls, path: str | Path) -> "ProjectConfig":
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def _agent(value: Any) -> AgentConfig:
+    if isinstance(value, AgentConfig):
+        return value
+    if not isinstance(value, Mapping):
+        return AgentConfig()
+    return AgentConfig(
+        model=str(value.get("model", "")),
+        system_instruction=str(value.get("system_instruction", "")),
+        enabled=bool(value.get("enabled", True)),
+    )
+
+
+class ConfigController:
+    def load_from_file(self, path: str | Path) -> ProjectConfig:
+        return ProjectConfig.load_from_file(path)
