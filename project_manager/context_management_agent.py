@@ -95,7 +95,7 @@ class ContextManagementAgent:
         plan = ContextRetrievalPlan(
             task_id="global",
             task_description=raw_user_request,
-            task_level=TaskLevel.REQUEST,
+            task_level=TaskLevel.SYSTEM,
             reasoning_summary="Global project context for request analysis.",
             target_layers=[],
             target_types=[],
@@ -110,14 +110,14 @@ class ContextManagementAgent:
         )
         assembled = self._assemble_context(
             task_description=raw_user_request,
-            task_level=TaskLevel.REQUEST,
+            task_level=TaskLevel.SYSTEM,
             plan=plan,
             items=items,
         )
         return ContextPackage(
             context_id=f"ctx_{uuid4().hex[:12]}",
             task_id="global",
-            task_level=TaskLevel.REQUEST,
+            task_level=TaskLevel.SYSTEM,
             retrieval_plan=plan,
             context_items=items,
             assembled_context=assembled,
@@ -136,7 +136,7 @@ class ContextManagementAgent:
         task_id: str | None = None,
         task_description: str | None = None,
         task_level: TaskLevel | str | None = None,
-        context_goal: str = "support deterministic routing, decomposition, or atomic code generation",
+        context_goal: str = "support deterministic routing, decomposition, or unit code generation",
     ) -> ContextPackage:
         self._ensure_index()
 
@@ -237,7 +237,7 @@ Rules:
 - Do not invent files, symbols, routes, schemas, tables, or packages.
 - Prefer exact fields from the task: layer, target_type, operation, target.path, target.symbol, route_method, route_path, schema_name, table_name.
 - Use target_layers, target_types, target_operations, target_paths, target_symbols, route_method, route_path, target_schemas, target_tables, and needs.
-- For atomic_change tasks, prioritize exact target file/context and nearby implementation patterns.
+- For unit tasks, prioritize exact target file/context and nearby implementation patterns.
 """
         parsed, _raw = run_llm_json(
             llm_client=self.llm_client,
@@ -533,8 +533,8 @@ Retrieved context:
 Return JSON only.
 
 Judge whether the context is enough to safely continue this workflow step.
-- For request/feature/change_set decomposition, enough means project structure and relevant layer patterns are available.
-- For atomic_change code generation, enough means the target file or creation location is known, plus nearby pattern/dependencies when editing existing code.
+- For system/feature decomposition, enough means project structure and relevant layer patterns are available.
+- For unit code generation, enough means the target file or creation location is known, plus nearby pattern/dependencies when editing existing code.
 - Do not mark insufficient just because the new route/function/schema/table does not exist yet.
 - Mark insufficient when existing target files, dependencies, contracts, or registration patterns are missing.
 """

@@ -6,10 +6,14 @@ from typing import Any
 
 from .config import ProjectConfig
 from .contracts import (
+    AtomicTaskDraft,
     ChildTaskDraft,
     ContextPackage,
     DecompositionResult,
-    NEXT_LOWER_TASK_LEVEL,
+    FeatureDecomposePlanResult,
+    FeatureTaskDraft,
+    RequestAnalysisResult,
+    SystemDecomposePlanResult,
     TaskLevel,
     TaskNode,
     TaskReadinessReview,
@@ -20,13 +24,12 @@ from .llm_utils import build_default_llm_client, run_llm_json
 @dataclass(slots=True)
 class TaskDecompositionAgent:
     """
-    Manager-facing API stays the same:
-        decompose_one_level(...)
+    Decomposes exactly one workflow level:
+        system  -> feature
+        feature -> unit
 
-    Internally dispatches by task level:
-        request    -> feature
-        feature    -> change_set
-        change_set -> atomic_change
+    Manager request_analysis is guidance only. Runtime dispatch is based on parent_task.task_level,
+    so feature children produced from a system plan can still decompose into unit tasks.
     """
 
     llm_client: Any
@@ -52,185 +55,128 @@ class TaskDecompositionAgent:
         parent_task: TaskNode,
         context_package: ContextPackage,
         readiness_review: TaskReadinessReview,
+        request_analysis: RequestAnalysisResult,
     ) -> DecompositionResult:
-        if parent_task.task_level == TaskLevel.REQUEST:
-            return self._decompose_request_to_feature(
+        if parent_task.task_level == TaskLevel.SYSTEM:
+            return self._decompose_system_to_features(
                 parent_task=parent_task,
                 context_package=context_package,
                 readiness_review=readiness_review,
+                request_analysis=request_analysis,
             )
 
         if parent_task.task_level == TaskLevel.FEATURE:
-            return self._decompose_feature_to_change_set(
+            return self._decompose_feature_to_units(
                 parent_task=parent_task,
                 context_package=context_package,
                 readiness_review=readiness_review,
+                request_analysis=request_analysis,
             )
 
-        if parent_task.task_level == TaskLevel.CHANGE_SET:
-            return self._decompose_change_set_to_atomic(
-                parent_task=parent_task,
-                context_package=context_package,
-                readiness_review=readiness_review,
-            )
+        if parent_task.task_level == TaskLevel.UNIT:
+            raise ValueError("Unit tasks should not be sent to TaskDecompositionAgent.")
 
-        raise ValueError("Cannot decompose below atomic_change.")
+        raise ValueError(f"Unsupported task level for decomposition: {parent_task.task_level}")
 
-    # ------------------------------------------------------------
-    # request -> feature
-    # ------------------------------------------------------------
-
-    def _decompose_request_to_feature(
+    def _decompose_system_to_features(
         self,
         *,
         parent_task: TaskNode,
         context_package: ContextPackage,
         readiness_review: TaskReadinessReview,
+        request_analysis: RequestAnalysisResult,
     ) -> DecompositionResult:
-        prompt = self._base_prompt(
+        prompt = self._system_plan_prompt(
             parent_task=parent_task,
             context_package=context_package,
             readiness_review=readiness_review,
-            to_level=TaskLevel.FEATURE,
-            extra_rules="""
-REQUEST -> FEATURE rules:
-- Produce user/business-visible feature slices.
-- Usually produce 1-3 feature children.
-- Preserve every major requirement from the original request.
-- If parent mentions API/route/endpoints, at least one feature must explicitly include route/API work.
-- If parent mentions database/MongoDB/persistence, at least one feature must explicitly include persistence/data work.
-- If parent mentions tests, at least one feature must explicitly include test work.
-- Do not create atomic file-level tasks here.
-- Do not overfit to one technical area and drop other requested areas.
-""",
-        )
-        return self._run(
-            name="project_manager.decompose.request_to_feature",
-            parent_task=parent_task,
-            to_level=TaskLevel.FEATURE,
-            prompt=prompt,
+            request_analysis=request_analysis,
         )
 
-    # ------------------------------------------------------------
-    # feature -> change_set
-    # ------------------------------------------------------------
+        parsed, _raw = run_llm_json(
+            llm_client=self.llm_client,
+            model=self.config.model,
+            name="project_manager.decompose.system_to_features",
+            system_context=self._system_plan_system_instruction(),
+            task_prompt=prompt,
+            response_schema=SystemDecomposePlanResult.strict_json_schema(),
+        )
 
-    def _decompose_feature_to_change_set(
+        parsed["parent_task_id"] = parent_task.task_id
+        parsed["from_task_level"] = parent_task.task_level.value
+        parsed["to_task_level"] = "feature"
+
+        plan = SystemDecomposePlanResult.model_validate(parsed)
+        children = [self._feature_draft_to_child_task(child) for child in plan.child_features]
+
+        return DecompositionResult(
+            parent_task_id=parent_task.task_id,
+            from_task_level=parent_task.task_level,
+            to_task_level=TaskLevel.FEATURE,
+            ordered_child_local_ids=plan.ordered_feature_local_ids,
+            child_tasks=children,
+            notes=plan.notes,
+        )
+
+    def _decompose_feature_to_units(
         self,
         *,
         parent_task: TaskNode,
         context_package: ContextPackage,
         readiness_review: TaskReadinessReview,
+        request_analysis: RequestAnalysisResult,
     ) -> DecompositionResult:
-        prompt = self._base_prompt(
+        prompt = self._feature_plan_prompt(
             parent_task=parent_task,
             context_package=context_package,
             readiness_review=readiness_review,
-            to_level=TaskLevel.CHANGE_SET,
-            extra_rules="""
-FEATURE -> CHANGE_SET rules:
-- Produce technical implementation groups.
-- Each change_set should represent one technical area, not one whole feature.
-- Preserve all feature requirements.
-- Split by web/app target type when applicable:
-  1. schema/type/contract
-  2. repository/data access
-  3. service/domain logic
-  4. route/handler
-  5. registration/server wiring
-  6. tests
-  7. config/package dependency if required
-- If parent mentions API/route/endpoints, include a route/handler change_set.
-- If parent mentions server wiring/registration, include a registration/config change_set.
-- If parent mentions database/MongoDB, include data/schema/repository change_sets.
-- Do not collapse repository + service + route into one change_set.
-- Do not create atomic file-level tasks here.
-""",
-        )
-        return self._run(
-            name="project_manager.decompose.feature_to_change_set",
-            parent_task=parent_task,
-            to_level=TaskLevel.CHANGE_SET,
-            prompt=prompt,
+            request_analysis=request_analysis,
         )
 
-    # ------------------------------------------------------------
-    # change_set -> atomic_change
-    # ------------------------------------------------------------
+        parsed, _raw = run_llm_json(
+            llm_client=self.llm_client,
+            model=self.config.model,
+            name="project_manager.decompose.feature_to_units",
+            system_context=self._feature_plan_system_instruction(),
+            task_prompt=prompt,
+            response_schema=FeatureDecomposePlanResult.strict_json_schema(),
+        )
 
-    def _decompose_change_set_to_atomic(
+        parsed["parent_task_id"] = parent_task.task_id
+        parsed["from_task_level"] = parent_task.task_level.value
+        parsed["to_task_level"] = "unit"
+
+        plan = FeatureDecomposePlanResult.model_validate(parsed)
+        children = [self._unit_draft_to_child_task(child) for child in plan.atomic_tasks]
+
+        return DecompositionResult(
+            parent_task_id=parent_task.task_id,
+            from_task_level=parent_task.task_level,
+            to_task_level=TaskLevel.UNIT,
+            ordered_child_local_ids=plan.ordered_unit_local_ids,
+            child_tasks=children,
+            notes=plan.notes,
+        )
+
+    def _system_plan_prompt(
         self,
         *,
         parent_task: TaskNode,
         context_package: ContextPackage,
         readiness_review: TaskReadinessReview,
-    ) -> DecompositionResult:
-        expected_paths = sorted(
-            set(parent_task.files_to_create + parent_task.files_to_edit)
-        )
-
-        prompt = self._base_prompt(
-            parent_task=parent_task,
-            context_package=context_package,
-            readiness_review=readiness_review,
-            to_level=TaskLevel.ATOMIC_CHANGE,
-            extra_rules=f"""
-CHANGE_SET -> ATOMIC_CHANGE rules:
-- Produce executable file/symbol-level coding tasks.
-- One atomic task must touch exactly one primary target file.
-- One atomic task must perform exactly one primary operation.
-- If the parent has multiple files_to_create/files_to_edit, produce at least one atomic task per file.
-- Parent expected paths that must be covered:
-{json.dumps(expected_paths, ensure_ascii=False, indent=2)}
-- Do not merge types + repository + service + route into one atomic task.
-- Do not produce a single atomic task if the parent names multiple deliverables.
-- Atomic children must include:
-  - task_level="atomic_change"
-  - layer
-  - target_type
-  - operation
-  - target.path
-  - files_to_create OR files_to_edit
-  - completion_checks
-- If operation=create, target file may not exist yet. That is okay.
-- If operation=modify/register/test, target file must be an existing indexed file when possible.
-- If parent mentions API/route/endpoints, create route atomic task.
-- Route creation should normally be separate from route registration/server wiring.
-- If no test structure exists, do not invent test framework, but note test task can be blocked/omitted.
-""",
-        )
-        return self._run(
-            name="project_manager.decompose.change_set_to_atomic",
-            parent_task=parent_task,
-            to_level=TaskLevel.ATOMIC_CHANGE,
-            prompt=prompt,
-        )
-
-    # ------------------------------------------------------------
-    # shared prompt/run helpers
-    # ------------------------------------------------------------
-
-    def _base_prompt(
-        self,
-        *,
-        parent_task: TaskNode,
-        context_package: ContextPackage,
-        readiness_review: TaskReadinessReview,
-        to_level: TaskLevel,
-        extra_rules: str,
+        request_analysis: RequestAnalysisResult,
     ) -> str:
-        from_level = parent_task.task_level
-
         return f"""
-You are the TaskDecompositionAgent for a deterministic web/app coding workflow.
-
-Parent task:
+Parent system task:
 {json.dumps(parent_task.to_payload(), ensure_ascii=False, indent=2)}
 
-Required transition:
-{from_level.value} -> {to_level.value}
+Manager request analysis:
+{json.dumps(request_analysis.to_payload(), ensure_ascii=False, indent=2)}
 
-Deterministic readiness review:
+Manager decompose instructions:
+{json.dumps(request_analysis.decompose_instructions, ensure_ascii=False, indent=2)}
+
+Readiness review:
 {json.dumps(readiness_review.to_payload(), ensure_ascii=False, indent=2)}
 
 Context package:
@@ -238,56 +184,136 @@ Context package:
 
 Return JSON only.
 
-Universal hard rules:
-- Decompose exactly one level lower: {from_level.value} -> {to_level.value}.
-- Every child task must have task_level="{to_level.value}".
-- Do not skip levels.
-- Do not retrieve more context.
-- Do not assign execution agents.
-- Child tasks must be concrete, bounded, non-overlapping, and web/app-specific.
-- Use deterministic fields: layer, target_type, operation, target, files_to_edit, files_to_create, completion_checks.
-- Preserve all parent requirements. Do not drop API, route, database, service, config, or test requirements mentioned by the parent.
-- If frontend is not explicitly requested, do not add frontend tasks unless context proves the feature requires it.
-- Database persistence order should be: schema/type -> repository -> service -> route -> registration -> tests.
-- Use only evidence from the context package and parent task.
-- When no project convention exists, create bounded contract tasks instead of inventing full framework wiring.
+Output schema: SystemDecomposePlanResult.
 
-{extra_rules}
+Required output behavior:
+- Break this system task into feature/module tasks only.
+- Every child feature must have a unique local_id, e.g. "feature_database", "feature_backend_api", "feature_tests".
+- Every child feature must include depends_on containing only local_id values from sibling child_features.
+- ordered_feature_local_ids must include every child feature local_id exactly once in safe execution order.
+- Do not create file-level unit coding tasks here.
+- Preserve all parent requirements.
 """
 
-    def _run(
+    def _feature_plan_prompt(
         self,
         *,
-        name: str,
         parent_task: TaskNode,
-        to_level: TaskLevel,
-        prompt: str,
-    ) -> DecompositionResult:
-        from_level = parent_task.task_level
+        context_package: ContextPackage,
+        readiness_review: TaskReadinessReview,
+        request_analysis: RequestAnalysisResult,
+    ) -> str:
+        return f"""
+Parent feature task:
+{json.dumps(parent_task.to_payload(), ensure_ascii=False, indent=2)}
 
-        expected = NEXT_LOWER_TASK_LEVEL[from_level.value]
-        if expected != to_level.value:
-            raise ValueError(
-                f"Invalid decomposition transition: {from_level.value} -> {to_level.value}"
-            )
+Root manager request analysis:
+{json.dumps(request_analysis.to_payload(), ensure_ascii=False, indent=2)}
 
-        parsed, _raw = run_llm_json(
-            llm_client=self.llm_client,
-            model=self.config.model,
-            name=name,
-            system_context=self.config.system_instruction or "Return valid JSON only.",
-            task_prompt=prompt,
-            response_schema=DecompositionResult.strict_json_schema(),
+Root manager decompose instructions:
+{json.dumps(request_analysis.decompose_instructions, ensure_ascii=False, indent=2)}
+
+Readiness review:
+{json.dumps(readiness_review.to_payload(), ensure_ascii=False, indent=2)}
+
+Context package:
+{context_package.assembled_context[:22000]}
+
+Return JSON only.
+
+Output schema: FeatureDecomposePlanResult.
+
+Required output behavior:
+- Break this feature into unit coding tasks only.
+- Every unit task must have a unique local_id, e.g. "unit_schema", "unit_repository", "unit_service", "unit_route", "unit_registration", "unit_tests".
+- Every unit task must include depends_on containing only local_id values from sibling atomic_tasks.
+- ordered_unit_local_ids must include every unit local_id exactly once in safe execution order.
+- Each unit task must have one primary operation and one primary target.
+- Every unit task should include files_to_edit or files_to_create when inferable.
+- Every unit task must include completion_checks.
+"""
+
+    def _system_plan_system_instruction(self) -> str:
+        return """
+You are the System Decomposition Agent.
+
+Your job:
+- Convert a system-level request into ordered feature/module tasks.
+
+Rules:
+- Output feature/module tasks only.
+- Do not output unit file-level tasks.
+- Preserve all user requirements.
+- Split by product boundary, module boundary, or app layer.
+- Every child feature must have local_id and depends_on.
+- ordered_feature_local_ids must be topologically valid.
+- Put foundational work before dependents: database/contracts before backend API, backend API before frontend/integration, implementation before tests.
+- Include backend/database/test/config features only when required.
+- Do not assume frontend unless requested or proven by context.
+- Return valid JSON only.
+"""
+
+    def _feature_plan_system_instruction(self) -> str:
+        return """
+You are the Feature Decomposition Agent.
+
+Your job:
+- Convert one bounded feature into ordered unit coding tasks.
+
+Rules:
+- Output unit coding tasks only.
+- Do not output feature-level tasks.
+- Every unit must have local_id and depends_on.
+- ordered_unit_local_ids must be topologically valid.
+- Each unit task should have one primary operation and one primary target.
+- Prefer this dependency order when applicable:
+  1. schema/type/contract
+  2. repository/data access
+  3. service/domain logic
+  4. route/handler
+  5. registration/server wiring
+  6. tests
+- Do not create vague tasks like "implement backend".
+- Every unit task must include files_to_edit or files_to_create when inferable.
+- Every unit task must include completion_checks.
+- Return valid JSON only.
+"""
+
+    def _feature_draft_to_child_task(self, draft: FeatureTaskDraft) -> ChildTaskDraft:
+        layer = draft.affected_layers[0] if draft.affected_layers else draft.target.layer
+        return ChildTaskDraft(
+            local_id=draft.local_id,
+            depends_on=draft.depends_on,
+            task_description=draft.task_description,
+            task_level=TaskLevel.FEATURE,
+            layer=layer,
+            target_type=draft.target_type,
+            operation=draft.operation,
+            expected_output=draft.expected_output,
+            target=draft.target,
+            dependencies=draft.dependencies,
+            input_contracts=draft.input_contracts,
+            output_contracts=draft.output_contracts,
+            files_to_edit=[],
+            files_to_create=[],
+            completion_checks=draft.acceptance_checks,
         )
 
-        parsed["parent_task_id"] = parent_task.task_id
-        parsed["from_task_level"] = from_level.value
-        parsed["to_task_level"] = to_level.value
-
-        result = DecompositionResult.model_validate(parsed)
-
-        fixed_children: list[ChildTaskDraft] = []
-        for child in result.child_tasks:
-            fixed_children.append(child.model_copy(update={"task_level": to_level}))
-
-        return result.model_copy(update={"child_tasks": fixed_children})
+    def _unit_draft_to_child_task(self, draft: AtomicTaskDraft) -> ChildTaskDraft:
+        return ChildTaskDraft(
+            local_id=draft.local_id,
+            depends_on=draft.depends_on,
+            task_description=draft.task_description,
+            task_level=TaskLevel.UNIT,
+            layer=draft.layer,
+            target_type=draft.target_type,
+            operation=draft.operation,
+            expected_output=draft.expected_output,
+            target=draft.target,
+            dependencies=draft.dependencies,
+            input_contracts=draft.input_contracts,
+            output_contracts=draft.output_contracts,
+            files_to_edit=draft.files_to_edit,
+            files_to_create=draft.files_to_create,
+            completion_checks=draft.completion_checks,
+        )

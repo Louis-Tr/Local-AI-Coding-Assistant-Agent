@@ -1,0 +1,51 @@
+{
+  "indexing_config": {
+    "repo_root": "D:\\Local-AI-Coding-Assistant-Agent\\simple_project",
+    "index_store_dir": ".index"
+  },
+  "snapshot_dir": ".snapshots",
+  "openai_api_key": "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",
+
+  "context_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-nano-2026-03-17",
+    "system_instruction": "You are the ContextManagementAgent. Use the deterministic web/app index only. Provide global context, task-specific context, and atomic-change context. Do not invent files, paths, routes, schemas, tables, or symbols. Prefer exact indexed project facts."
+  },
+
+  "decompose_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-nano-2026-03-17",
+    "system_instruction": "You are the TaskDecompositionAgent. Decompose exactly one level only: request to feature, feature to change_set, or change_set to atomic_change. Do not skip levels. Use TaskLevel, AppLayer, TargetType, Operation, target path, target symbol, dependencies, and completion checks."
+  },
+
+  "task_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-nano-2026-03-17",
+    "system_instruction": "You are the TaskManagementAgent. Accept only execution-ready atomic_change tasks. Preserve task order and dependency information."
+  },
+
+  "atomic_dependency_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-nano-2026-03-17",
+    "system_instruction": "You are the TaskManagementAgent. Accept only execution-ready atomic_change tasks. Preserve task order and dependency information."
+  },
+
+  "manager_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-2026-03-05",
+    "system_instruction": "You are the Manager Agent."
+  },
+
+  "coding_agent": {
+    "enabled": true,
+    "model": "gpt-5.4-nano-2026-03-17",
+    "system_instruction": "You are the CodingAgent. Generate code for exactly one atomic_change task. Use only the provided context package. Return structured proposed changes only. Do not modify files directly."
+  },
+
+  "metadata": {
+    "workflow_model": "deterministic_web_app",
+    "task_levels": ["request", "feature", "change_set", "atomic_change"],
+    "execution_level": "atomic_change",
+    "index_system": "web_app_indexing_rewrite"
+  }
+}

@@ -1,0 +1,16 @@
+Task scope:
+    REQUEST
+    FEATURE
+    CHANGE_SET
+    ATOMIC_CHANGE
+
+Change target:
+    PROJECT
+    MODULE
+    FILE
+    SYMBOL
+    CONTRACT
+    TEST
+    CONFIG
+    DATABASE
+    ROUTE

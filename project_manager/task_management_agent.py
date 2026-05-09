@@ -10,7 +10,7 @@ from .contracts import ExecutionReadyTask, TaskManagementResult
 @dataclass(slots=True)
 class TaskManagementAgent:
     """
-    Owns final atomic task acceptance/scheduling boundary.
+    Owns final unit task acceptance/scheduling boundary.
 
     It does not retrieve context, decompose, or generate code.
     """
@@ -21,7 +21,7 @@ class TaskManagementAgent:
     def build(cls, *, project_config: ProjectConfig) -> "TaskManagementAgent":
         return cls(config=project_config.task_agent)
 
-    def accept_atomic_tasks(
+    def accept_unit_tasks(
         self,
         *,
         workflow_id: str,
@@ -35,17 +35,17 @@ class TaskManagementAgent:
             status="accepted",
             accepted_task_count=len(task_ids),
             task_ids=task_ids,
-            notes=["Atomic tasks accepted by TaskManagementAgent."],
+            notes=["Unit tasks accepted by TaskManagementAgent."],
         )
 
     # Backward-compatible alias for older callers.
-    def accept_unit_tasks(
+    def accept_atomic_tasks(
         self,
         *,
         workflow_id: str,
         tasks: Sequence[ExecutionReadyTask | Mapping[str, Any]],
     ) -> TaskManagementResult:
-        return self.accept_atomic_tasks(workflow_id=workflow_id, tasks=tasks)
+        return self.accept_unit_tasks(workflow_id=workflow_id, tasks=tasks)
 
     def assign_tasks(
         self,
@@ -53,4 +53,4 @@ class TaskManagementAgent:
         tasks: Sequence[ExecutionReadyTask | Mapping[str, Any]],
         workflow_id: str | None = None,
     ) -> TaskManagementResult:
-        return self.accept_atomic_tasks(workflow_id=workflow_id or "workflow_unknown", tasks=tasks)
+        return self.accept_unit_tasks(workflow_id=workflow_id or "workflow_unknown", tasks=tasks)

@@ -100,12 +100,10 @@ def main() -> None:
 
     result = controller.execute_request(
         raw_user_request=(
-            "Add a backend route-style function that returns the product of two numbers. "
+            "Add a backend route-style function that save user favourite animal using mongodb, assuming I will add the db configure later"
             "Follow the existing backend pattern used by getSumRoute and math.service.ts."
         ),
         extra_context={
-            "assumption": "Backend-only. Do not add database, frontend, HTTP framework, or tests.",
-            "expected_pattern": "math.service.ts exports math logic; routes.ts exports route-style wrapper functions.",
         },
         generate_code=True,
     )

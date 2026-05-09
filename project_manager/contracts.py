@@ -4,7 +4,7 @@ from copy import deepcopy
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def _apply_openai_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -60,10 +60,9 @@ class ContractStrEnum(str, Enum):
 
 
 class TaskLevel(ContractStrEnum):
-    REQUEST = "request"
+    SYSTEM = "system"
     FEATURE = "feature"
-    CHANGE_SET = "change_set"
-    ATOMIC_CHANGE = "atomic_change"
+    UNIT = "unit"
 
     @classmethod
     def parse(cls, value: "TaskLevel | str") -> "TaskLevel":
@@ -71,17 +70,15 @@ class TaskLevel(ContractStrEnum):
 
 
 TASK_LEVEL_ORDER: tuple[str, ...] = (
-    "request",
+    "system",
     "feature",
-    "change_set",
-    "atomic_change",
+    "unit",
 )
 
 NEXT_LOWER_TASK_LEVEL: dict[str, str | None] = {
-    "request": "feature",
-    "feature": "change_set",
-    "change_set": "atomic_change",
-    "atomic_change": None,
+    "system": "feature",
+    "feature": "unit",
+    "unit": None,
 }
 
 
@@ -255,7 +252,7 @@ class TargetRef(ContractModel):
 class RequestRecord(ContractModel):
     request_id: str
     raw_user_request: str
-    root_task_level: TaskLevel = TaskLevel.REQUEST
+    root_task_level: TaskLevel = TaskLevel.SYSTEM
     extra_context: dict[str, Any] = Field(default_factory=dict)
     created_at: str
     status: str = "received"
@@ -264,6 +261,8 @@ class RequestRecord(ContractModel):
 class TaskNode(ContractModel):
     task_id: str
     parent_task_id: str | None = None
+    local_id: str = ""
+    depends_on_task_ids: list[str] = Field(default_factory=list)
 
     task_level: TaskLevel
     layer: AppLayer = AppLayer.UNKNOWN
@@ -294,7 +293,7 @@ class TaskNode(ContractModel):
 
     @property
     def is_atomic(self) -> bool:
-        return self.task_level == TaskLevel.ATOMIC_CHANGE
+        return self.task_level == TaskLevel.UNIT
 
 
 class ContextRetrievalNeed(ContractModel):
@@ -395,6 +394,91 @@ class ContextPackage(ContractModel):
 
     source: str = "context_management_agent"
 
+class FeatureUnitTaskSpec(ContractModel):
+    local_id: str
+    purpose: str
+
+    expected_level: Literal["unit"] = "unit"
+
+    target_layer: AppLayer
+    target_type: TargetType
+    operation: Operation
+
+    suggested_path: str | None = None
+    suggested_symbol: str | None = None
+
+    depends_on: list[str] = Field(default_factory=list)
+
+    required: bool = True
+    notes: list[str] = Field(default_factory=list)
+
+
+class FeatureDecomposeInstruction(ContractModel):
+    instruction_type: Literal["feature_decompose_instruction"] = "feature_decompose_instruction"
+
+    max_unit_tasks: int = Field(ge=1, le=8)
+
+    allowed_unit_boundaries: list[str]
+    forbidden_unit_boundaries: list[str]
+
+    required_unit_tasks: list[FeatureUnitTaskSpec]
+
+    dependency_order: list[str]
+
+    naming_conventions: list[str] = Field(default_factory=list)
+    path_conventions: list[str] = Field(default_factory=list)
+
+    optional_work_policy: list[str] = Field(default_factory=list)
+    context_assumptions: list[str] = Field(default_factory=list)
+
+    local_id_policy: str = (
+        "Every unit task must include local_id and depends_on using sibling local_id values."
+    )
+
+class SystemFeatureTaskSpec(ContractModel):
+    local_id: str
+    purpose: str
+
+    expected_level: Literal["feature"] = "feature"
+
+    target_layers: list[AppLayer] = Field(default_factory=list)
+    target_types: list[TargetType] = Field(default_factory=list)
+    likely_operations: list[Operation] = Field(default_factory=list)
+
+    module_boundary: str | None = None
+    suggested_owner_area: str | None = None
+
+    depends_on: list[str] = Field(default_factory=list)
+
+    required: bool = True
+    notes: list[str] = Field(default_factory=list)
+
+
+class SystemDecomposeInstruction(ContractModel):
+    instruction_type: Literal["system_decompose_instruction"] = "system_decompose_instruction"
+
+    max_feature_tasks: int = Field(ge=1, le=8)
+
+    allowed_feature_boundaries: list[str]
+    forbidden_feature_boundaries: list[str]
+
+    required_feature_tasks: list[SystemFeatureTaskSpec]
+
+    dependency_order: list[str]
+
+    architecture_constraints: list[str] = Field(default_factory=list)
+    integration_contracts: list[str] = Field(default_factory=list)
+
+    optional_work_policy: list[str] = Field(default_factory=list)
+    context_assumptions: list[str] = Field(default_factory=list)
+
+    local_id_policy: str = (
+        "Every feature task must include local_id and depends_on using sibling local_id values."
+    )
+
+    unit_decomposition_policy: str = (
+        "Do not create file-level/unit tasks here. Each child feature will be decomposed later."
+    )
 
 class RequestAnalysisResult(ContractModel):
     optimized_request: str
@@ -406,7 +490,15 @@ class RequestAnalysisResult(ContractModel):
 
     initial_target: TargetRef = Field(default_factory=TargetRef)
 
-    requires_decomposition: bool
+    next_artifact: Literal[
+        "ready_to_execute_task",
+        "feature_decompose_plan",
+        "system_decompose_plan",
+    ]
+
+    feature_decompose_instruction: FeatureDecomposeInstruction | None = None
+    system_decompose_instruction: SystemDecomposeInstruction | None = None
+
     assumptions: list[str] = Field(default_factory=list)
     constraints: list[str] = Field(default_factory=list)
     expected_outcome: str = ""
@@ -414,6 +506,39 @@ class RequestAnalysisResult(ContractModel):
     confidence: float = Field(ge=0, le=1)
     reasoning_summary: str = ""
 
+    @model_validator(mode="after")
+    def validate_next_artifact_instruction(self) -> "RequestAnalysisResult":
+        if self.next_artifact == "ready_to_execute_task":
+            if self.feature_decompose_instruction is not None:
+                raise ValueError(
+                    "ready_to_execute_task must not include feature_decompose_instruction."
+                )
+            if self.system_decompose_instruction is not None:
+                raise ValueError(
+                    "ready_to_execute_task must not include system_decompose_instruction."
+                )
+
+        elif self.next_artifact == "feature_decompose_plan":
+            if self.feature_decompose_instruction is None:
+                raise ValueError(
+                    "feature_decompose_plan requires feature_decompose_instruction."
+                )
+            if self.system_decompose_instruction is not None:
+                raise ValueError(
+                    "feature_decompose_plan must not include system_decompose_instruction."
+                )
+
+        elif self.next_artifact == "system_decompose_plan":
+            if self.system_decompose_instruction is None:
+                raise ValueError(
+                    "system_decompose_plan requires system_decompose_instruction."
+                )
+            if self.feature_decompose_instruction is not None:
+                raise ValueError(
+                    "system_decompose_plan must not include feature_decompose_instruction."
+                )
+
+        return self
 
 class TaskReadinessReview(ContractModel):
     task_id: str
@@ -427,6 +552,8 @@ class TaskReadinessReview(ContractModel):
 
 
 class ChildTaskDraft(ContractModel):
+    local_id: str = ""
+    depends_on: list[str] = Field(default_factory=list)
     task_description: str
 
     task_level: TaskLevel
@@ -447,17 +574,81 @@ class ChildTaskDraft(ContractModel):
     completion_checks: list[str] = Field(default_factory=list)
 
 
+class FeatureTaskDraft(ContractModel):
+    local_id: str
+    depends_on: list[str] = Field(default_factory=list)
+    task_description: str
+    task_level: Literal["feature"] = "feature"
+
+    affected_layers: list[AppLayer] = Field(default_factory=list)
+    target_type: TargetType = TargetType.UNKNOWN
+    operation: Operation = Operation.NONE
+
+    target: TargetRef = Field(default_factory=TargetRef)
+    expected_output: str = ""
+
+    dependencies: list[str] = Field(default_factory=list)
+    input_contracts: list[str] = Field(default_factory=list)
+    output_contracts: list[str] = Field(default_factory=list)
+
+    acceptance_checks: list[str] = Field(default_factory=list)
+
+
+class AtomicTaskDraft(ContractModel):
+    local_id: str
+    depends_on: list[str] = Field(default_factory=list)
+    task_description: str
+    task_level: Literal["unit"] = "unit"
+
+    layer: AppLayer
+    target_type: TargetType
+    operation: Operation
+
+    target: TargetRef = Field(default_factory=TargetRef)
+    expected_output: str = ""
+
+    dependencies: list[str] = Field(default_factory=list)
+    input_contracts: list[str] = Field(default_factory=list)
+    output_contracts: list[str] = Field(default_factory=list)
+
+    files_to_edit: list[str] = Field(default_factory=list)
+    files_to_create: list[str] = Field(default_factory=list)
+
+    completion_checks: list[str] = Field(default_factory=list)
+
+
+class SystemDecomposePlanResult(ContractModel):
+    parent_task_id: str
+    from_task_level: TaskLevel
+    to_task_level: Literal["feature"] = "feature"
+
+    ordered_feature_local_ids: list[str] = Field(default_factory=list)
+    child_features: list[FeatureTaskDraft] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class FeatureDecomposePlanResult(ContractModel):
+    parent_task_id: str
+    from_task_level: TaskLevel
+    to_task_level: Literal["unit"] = "unit"
+
+    ordered_unit_local_ids: list[str] = Field(default_factory=list)
+    atomic_tasks: list[AtomicTaskDraft] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class DecompositionResult(ContractModel):
     parent_task_id: str
     from_task_level: TaskLevel
     to_task_level: TaskLevel
+    ordered_child_local_ids: list[str] = Field(default_factory=list)
     child_tasks: list[ChildTaskDraft] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
 class ExecutionReadyTask(ContractModel):
     task_id: str
-    task_level: Literal["atomic_change"] = "atomic_change"
+    task_level: Literal["unit"] = "unit"
     instruction: str
 
     layer: AppLayer
@@ -467,6 +658,7 @@ class ExecutionReadyTask(ContractModel):
     target: TargetRef = Field(default_factory=TargetRef)
     expected_output: str = ""
 
+    depends_on_task_ids: list[str] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
     input_contracts: list[str] = Field(default_factory=list)
     output_contracts: list[str] = Field(default_factory=list)
@@ -559,6 +751,7 @@ class FinalWorkflowResult(ContractModel):
 
     context_used: list[ContextPackage] = Field(default_factory=list)
     readiness_reviews: list[TaskReadinessReview] = Field(default_factory=list)
+    dependency_plan: AtomicDependencyPlan | None = None
 
     task_management_result: TaskManagementResult | None = None
     generated_code_results: list[CodingTaskResult] = Field(default_factory=list)
