@@ -4,7 +4,7 @@
     "index_store_dir": ".index"
   },
   "snapshot_dir": ".snapshots",
-  "openai_api_key": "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",
+  "openai_api_key": "",
 
   "context_agent": {
     "enabled": true,
