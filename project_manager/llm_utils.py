@@ -99,7 +99,6 @@ def build_default_llm_client(
     if provider == "openai":
         if api_key == "":
             raise ValueError("Missing api_key parameter.")
-        api_key = os.environ.get("LLM_API_KEY")
         return build_llm_client(
             api_key=api_key, default_model=default_model, provider_name="openai"
         )

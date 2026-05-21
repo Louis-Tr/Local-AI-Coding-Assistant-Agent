@@ -120,6 +120,7 @@ class ManagerAgent:
         pending_unit_tasks: list[ExecutionReadyTask] = []
         context_by_task_id: dict[str, ContextPackage] = {}
         task_by_id: dict[str, ExecutionReadyTask] = {}
+        node_context_by_task_id: dict[str, ContextPackage] = {}
 
         blocked: list[BlockedTask] = []
         generated: list[CodingTaskResult] = []
@@ -173,15 +174,46 @@ class ManagerAgent:
                 )
                 continue
 
-            context = self.context_agent.gather_context_for_task(
+            context, reused_parent_context = self._get_context_for_task(
                 task=task,
-                context_goal=self._context_goal(task, decision),
+                decision=decision,
+                node_context_by_task_id=node_context_by_task_id,
             )
-            context_used.append(context)
+
+            if not reused_parent_context:
+                context_used.append(context)
+            else:
+                confidence_notes.append(
+                    f"Reused parent feature context for unit task: {task.task_id}"
+                )
+
+            node_context_by_task_id[task.task_id] = context
 
             if not context.sufficient:
                 if decision == RouteDecision.EXECUTE:
-                    if not self._can_execute_with_weak_context(task, context):
+                    if self._can_defer_missing_context_to_pending_dependencies(
+                            task=task,
+                            context=context,
+                            task_by_id=task_by_id,
+                    ):
+                        confidence_notes.append(
+                            f"Deferring missing context to dependency outputs: {task.task_id}"
+                        )
+                        context = context.model_copy(
+                            update={
+                                "sufficient": True,
+                                "missing_context": [],
+                                "confidence": max(context.confidence, 0.55),
+                                "assembled_context": (
+                                        context.assembled_context
+                                        + "\n\n## Deferred Dependency Context\n"
+                                        + "Some missing context is expected to be produced by earlier "
+                                          "same-run dependency tasks. The dependency planner and generated "
+                                          "dependency context must provide it before code generation."
+                                ),
+                            }
+                        )
+                    elif not self._can_execute_with_weak_context(task, context):
                         blocked.append(
                             self._blocked(
                                 task,
@@ -193,17 +225,17 @@ class ManagerAgent:
                             tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
                         )
                         continue
-
-                    confidence_notes.append(
-                        f"Executing CREATE unit task with weak context because target file is new: {task.task_id}"
-                    )
-                    context = context.model_copy(
-                        update={
-                            "sufficient": True,
-                            "missing_context": [],
-                            "confidence": max(context.confidence, 0.65),
-                        }
-                    )
+                    else:
+                        confidence_notes.append(
+                            f"Executing CREATE unit task with weak context because target file is new: {task.task_id}"
+                        )
+                        context = context.model_copy(
+                            update={
+                                "sufficient": True,
+                                "missing_context": [],
+                                "confidence": max(context.confidence, 0.65),
+                            }
+                        )
                 else:
                     confidence_notes.append(
                         f"Proceeding with decomposition despite weak context for {task.task_level.value} "
@@ -730,6 +762,85 @@ class ManagerAgent:
             return TaskLevel.UNIT
         return None
 
+    def _can_defer_missing_context_to_pending_dependencies(
+            self,
+            *,
+            task: TaskNode,
+            context: ContextPackage,
+            task_by_id: dict[str, ExecutionReadyTask],
+    ) -> bool:
+        if task.task_level != TaskLevel.UNIT:
+            return False
+        if not task.depends_on_task_ids:
+            return False
+        if context.outside_scope_context_required:
+            return False
+
+        dep_ids = self._pending_dependency_chain_task_ids(
+            task=task,
+            task_by_id=task_by_id,
+        )
+        if not dep_ids:
+            return False
+
+        dependency_text_parts: list[str] = []
+
+        for dep_id in dep_ids:
+            dep = task_by_id.get(dep_id)
+            if not dep:
+                return False
+
+            dependency_text_parts.extend(
+                [
+                    dep.instruction,
+                    dep.expected_output,
+                    dep.target.name or "",
+                    dep.target.symbol or "",
+                    dep.target.schema_name or "",
+                    dep.target.table_name or "",
+                    dep.target.route_path or "",
+                ]
+            )
+            dependency_text_parts.extend(dep.files_to_edit)
+            dependency_text_parts.extend(dep.files_to_create)
+            dependency_text_parts.extend(dep.output_contracts)
+            dependency_text_parts.extend(dep.completion_checks)
+
+        dependency_text = "\n".join(x for x in dependency_text_parts if x).lower()
+        missing_text = "\n".join(context.missing_context).lower()
+
+        if not missing_text:
+            return False
+
+        return any(
+            token and token.lower() in missing_text
+            for token in dependency_text_parts
+            if token and len(token.strip()) >= 4
+        )
+
+    def _pending_dependency_chain_task_ids(
+            self,
+            *,
+            task: TaskNode,
+            task_by_id: dict[str, ExecutionReadyTask],
+    ) -> set[str]:
+        result: set[str] = set()
+        stack = list(task.depends_on_task_ids)
+
+        while stack:
+            dep_id = stack.pop()
+            if dep_id in result:
+                continue
+
+            dep = task_by_id.get(dep_id)
+            if not dep:
+                continue
+
+            result.add(dep_id)
+            stack.extend(dep.depends_on_task_ids)
+
+        return result
+
     def _review_from_decision(
         self, task: TaskNode, decision: RouteDecision, reason: str
     ) -> TaskReadinessReview:
@@ -959,6 +1070,107 @@ class ManagerAgent:
             ),
             completion_checks=task.completion_checks,
         )
+
+    def _get_context_for_task(
+            self,
+            *,
+            task: TaskNode,
+            decision: RouteDecision,
+            node_context_by_task_id: dict[str, ContextPackage],
+    ) -> tuple[ContextPackage, bool]:
+        parent_context = (
+            node_context_by_task_id.get(task.parent_task_id)
+            if task.parent_task_id
+            else None
+        )
+
+        if self._can_reuse_parent_context_for_unit(
+                task=task,
+                decision=decision,
+                parent_context=parent_context,
+        ):
+            return (
+                parent_context.model_copy(
+                    update={
+                        "context_id": f"{parent_context.context_id}_reuse_{task.task_id[-8:]}",
+                        "task_id": task.task_id,
+                        "task_level": task.task_level,
+                        "assembled_context": (
+                                parent_context.assembled_context
+                                + "\n\n## Reused Parent Feature Context\n"
+                                + "This unit task reuses the parent feature context because its target files "
+                                  "are already covered. Dependency-produced symbols will be added later via "
+                                  "Generated Dependency Context before code generation."
+                        ),
+                        "sufficient": True,
+                        "missing_context": [],
+                        "confidence": max(parent_context.confidence, 0.7),
+                    }
+                ),
+                True,
+            )
+
+        context = self.context_agent.gather_context_for_task(
+            task=task,
+            context_goal=self._context_goal(task, decision),
+        )
+        return context, False
+
+    def _can_reuse_parent_context_for_unit(
+            self,
+            *,
+            task: TaskNode,
+            decision: RouteDecision,
+            parent_context: ContextPackage | None,
+    ) -> bool:
+        if decision != RouteDecision.EXECUTE:
+            return False
+        if task.task_level != TaskLevel.UNIT:
+            return False
+        if parent_context is None:
+            return False
+        if not parent_context.sufficient:
+            return False
+        if parent_context.outside_scope_context_required:
+            return False
+        if not parent_context.context_items:
+            return False
+        if not task.completion_checks:
+            return False
+
+        required_paths = self._task_required_paths(task)
+        if not required_paths:
+            return False
+
+        parent_paths = {
+            self._normalize_path(item.path)
+            for item in parent_context.context_items
+            if item.path
+        }
+
+        parent_text = parent_context.assembled_context.lower()
+
+        return all(
+            path in parent_paths or path in parent_text
+            for path in required_paths
+        )
+
+    def _task_required_paths(self, task: TaskNode) -> set[str]:
+        paths: set[str] = set()
+
+        for path in task.files_to_edit:
+            paths.add(self._normalize_path(path))
+
+        for path in task.files_to_create:
+            paths.add(self._normalize_path(path))
+
+        if task.target.path:
+            paths.add(self._normalize_path(task.target.path))
+
+        return {path for path in paths if path}
+
+    def _normalize_path(self, path: str) -> str:
+        return path.replace("\\", "/").lstrip("./").lower()
 
     def _dependency_chain(
         self,

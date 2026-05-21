@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 from pprint import pprint
 from unittest import skip
 
@@ -114,6 +115,7 @@ def main() -> None:
     payload = to_jsonable(result)
     try:
         output_path = "./output.json"
+        output_path = Path(output_path)
         with output_path.open("w", encoding="utf-8") as f:
             json.dump(result, f, indent=2, ensure_ascii=False, default=str)
     except TypeError:
