@@ -1,6 +1,7 @@
 import json
 import logging
 from pprint import pprint
+from unittest import skip
 
 from controller import BuildController
 
@@ -25,7 +26,9 @@ def to_jsonable(value):
 def pretty_print_result(title: str, result: object) -> None:
     print(f"\n=== {title} ===")
     try:
-        print(json.dumps(to_jsonable(result), indent=2, ensure_ascii=False, default=str))
+        print(
+            json.dumps(to_jsonable(result), indent=2, ensure_ascii=False, default=str)
+        )
     except TypeError:
         pprint(result, sort_dicts=False, width=160)
 
@@ -41,7 +44,9 @@ def print_task_tree(payload: dict) -> None:
             f"{task.get('target_type')} | "
             f"{task.get('operation')}"
         )
-        print(f"{indent}  instruction: {task.get('optimized_description') or task.get('task_description')}")
+        print(
+            f"{indent}  instruction: {task.get('optimized_description') or task.get('task_description')}"
+        )
         if task.get("files_to_edit"):
             print(f"{indent}  edit: {task.get('files_to_edit')}")
         if task.get("files_to_create"):
@@ -99,18 +104,20 @@ def main() -> None:
     pretty_print_result("INDEX STATUS", index_status)
 
     result = controller.execute_request(
-        raw_user_request=(
-            "Add a backend route-style function that save user favourite animal using mongodb, assuming I will add the db configure later"
-            "Follow the existing backend pattern used by getSumRoute and math.service.ts."
-        ),
-        extra_context={
-        },
+        raw_user_request="Create a new route that allow modify an item",
+        extra_context={},
         generate_code=True,
     )
 
     pretty_print_result("FULL MANAGER RESULT", result)
 
     payload = to_jsonable(result)
+    try:
+        output_path = "./output.json"
+        with output_path.open("w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2, ensure_ascii=False, default=str)
+    except TypeError:
+        print("Fail to save")
 
     print_task_tree(payload)
     print_atomic_tasks(payload)
@@ -118,7 +125,9 @@ def main() -> None:
 
     pretty_print_result("FINAL ATOMIC TASKS", payload.get("final_atomic_tasks", []))
     pretty_print_result("BLOCKED TASKS", payload.get("blocked_tasks", []))
-    pretty_print_result("GENERATED CODE RESULTS", payload.get("generated_code_results", []))
+    pretty_print_result(
+        "GENERATED CODE RESULTS", payload.get("generated_code_results", [])
+    )
     pretty_print_result("CONTEXT USED", payload.get("context_used", []))
     pretty_print_result("READINESS REVIEWS", payload.get("readiness_reviews", []))
     pretty_print_result("TASK MANAGEMENT RESULT", payload.get("task_management_result"))

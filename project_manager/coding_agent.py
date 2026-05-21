@@ -36,7 +36,8 @@ class CodingAgent:
         if llm_client is None:
             llm_client = build_default_llm_client(
                 api_key=project_config.openai_api_key,
-                default_model=project_config.coding_agent.model,
+                default_model=project_config.context_agent.model,
+                provider=project_config.default_llm_provider,
             )
         return cls(llm_client=llm_client, config=project_config.coding_agent)
 

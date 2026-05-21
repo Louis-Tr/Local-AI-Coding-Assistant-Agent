@@ -45,7 +45,8 @@ class TaskDecompositionAgent:
         if llm_client is None:
             llm_client = build_default_llm_client(
                 api_key=project_config.openai_api_key,
-                default_model=project_config.decompose_agent.model,
+                default_model=project_config.context_agent.model,
+                provider=project_config.default_llm_provider,
             )
         return cls(llm_client=llm_client, config=project_config.decompose_agent)
 
@@ -76,7 +77,9 @@ class TaskDecompositionAgent:
         if parent_task.task_level == TaskLevel.UNIT:
             raise ValueError("Unit tasks should not be sent to TaskDecompositionAgent.")
 
-        raise ValueError(f"Unsupported task level for decomposition: {parent_task.task_level}")
+        raise ValueError(
+            f"Unsupported task level for decomposition: {parent_task.task_level}"
+        )
 
     def _decompose_system_to_features(
         self,
@@ -107,7 +110,9 @@ class TaskDecompositionAgent:
         parsed["to_task_level"] = "feature"
 
         plan = SystemDecomposePlanResult.model_validate(parsed)
-        children = [self._feature_draft_to_child_task(child) for child in plan.child_features]
+        children = [
+            self._feature_draft_to_child_task(child) for child in plan.child_features
+        ]
 
         return DecompositionResult(
             parent_task_id=parent_task.task_id,
@@ -147,7 +152,9 @@ class TaskDecompositionAgent:
         parsed["to_task_level"] = "unit"
 
         plan = FeatureDecomposePlanResult.model_validate(parsed)
-        children = [self._unit_draft_to_child_task(child) for child in plan.atomic_tasks]
+        children = [
+            self._unit_draft_to_child_task(child) for child in plan.atomic_tasks
+        ]
 
         return DecompositionResult(
             parent_task_id=parent_task.task_id,
@@ -211,7 +218,7 @@ Root manager request analysis:
 {json.dumps(request_analysis.to_payload(), ensure_ascii=False, indent=2)}
 
 Root manager decompose instructions:
-{json.dumps(request_analysis.decompose_instructions, ensure_ascii=False, indent=2)}
+{json.dumps(request_analysis.feature_decompose_instruction.model_dump(), ensure_ascii=False, indent=2)}{json.dumps(request_analysis.feature_decompose_instruction.model_dump(), ensure_ascii=False, indent=2)}
 
 Readiness review:
 {json.dumps(readiness_review.to_payload(), ensure_ascii=False, indent=2)}
@@ -280,7 +287,9 @@ Rules:
 """
 
     def _feature_draft_to_child_task(self, draft: FeatureTaskDraft) -> ChildTaskDraft:
-        layer = draft.affected_layers[0] if draft.affected_layers else draft.target.layer
+        layer = (
+            draft.affected_layers[0] if draft.affected_layers else draft.target.layer
+        )
         return ChildTaskDraft(
             local_id=draft.local_id,
             depends_on=draft.depends_on,

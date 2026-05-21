@@ -10,7 +10,8 @@ from common.config import (
     IndexingConfig,
     ManagerAgentConfig,
     ProjectConfig,
-    TaskAgentConfig, CodingAgentConfig,
+    TaskAgentConfig,
+    CodingAgentConfig,
 )
 
 
@@ -37,7 +38,8 @@ class ConfigController:
                 index_store_dir=Path(self._required(indexing, "index_store_dir")),
             ),
             snapshot_dir=Path(self._required(raw, "snapshot_dir")),
-            openai_api_key=str(self._required(raw, "openai_api_key")),
+            default_llm_provider=str(raw.get("default_llm_provider") or "openai"),
+            openai_api_key=str(raw.get("openai_api_key") or ""),
             context_agent=self._agent(raw, "context_agent", ContextAgentConfig),
             decompose_agent=self._agent(raw, "decompose_agent", DecomposeAgentConfig),
             task_agent=self._agent(raw, "task_agent", TaskAgentConfig),

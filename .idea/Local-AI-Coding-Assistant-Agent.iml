@@ -2,10 +2,12 @@
 <module type="PYTHON_MODULE" version="4">
   <component name="NewModuleRootManager">
     <content url="file://$MODULE_DIR$">
+      <sourceFolder url="file://$MODULE_DIR$/simple_project" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/simple_project/backend" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/index/.venv" />
     </content>
-    <orderEntry type="jdk" jdkName="Python 3.11 (index)" jdkType="Python SDK" />
+    <orderEntry type="jdk" jdkName="Python 3.11 (Local-AI-Coding-Assistant-Agent)" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>

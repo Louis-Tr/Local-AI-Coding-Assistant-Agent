@@ -5,7 +5,7 @@
     <option name="pathToExecutable" value="C:\Users\khanh\Anaconda3\Scripts\black.exe" />
     <option name="sdkName" value="Python 3.11 (Local-AI-Coding-Assistant-Agent)" />
   </component>
-  <component name="ProjectRootManager" version="2" project-jdk-name="Python 3.11 (index)" project-jdk-type="Python SDK" />
+  <component name="ProjectRootManager" version="2" project-jdk-name="Python 3.9 (Local-AI-Coding-Assistant-Agent)" project-jdk-type="Python SDK" />
   <component name="PythonCompatibilityInspectionAdvertiser">
     <option name="version" value="3" />
   </component>

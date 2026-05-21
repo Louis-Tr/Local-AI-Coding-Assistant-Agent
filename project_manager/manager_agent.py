@@ -33,7 +33,6 @@ from .llm_utils import build_default_llm_client, run_llm_json
 from .task_decomposition_agent import TaskDecompositionAgent
 from .task_management_agent import TaskManagementAgent
 
-
 _BROAD_UNIT_PHRASES = (
     "implement feature",
     "build feature",
@@ -85,7 +84,8 @@ class ManagerAgent:
         if llm_client is None:
             llm_client = build_default_llm_client(
                 api_key=project_config.openai_api_key,
-                default_model=project_config.manager_agent.model,
+                default_model=project_config.context_agent.model,
+                provider=project_config.default_llm_provider,
             )
         return cls(
             llm_client=llm_client,
@@ -128,7 +128,9 @@ class ManagerAgent:
         assumptions: list[str] = []
         dependency_plan: AtomicDependencyPlan | None = None
 
-        global_context = self.context_agent.gather_global_context(raw_user_request=raw_user_request)
+        global_context = self.context_agent.gather_global_context(
+            raw_user_request=raw_user_request
+        )
         context_used.append(global_context)
 
         analysis = self._analyze_request(
@@ -138,7 +140,9 @@ class ManagerAgent:
         assumptions.extend(analysis.assumptions)
 
         if analysis.confidence < 0.65:
-            confidence_notes.append(f"Low request analysis confidence: {analysis.confidence:.2f}")
+            confidence_notes.append(
+                f"Low request analysis confidence: {analysis.confidence:.2f}"
+            )
         if analysis.missing_information:
             confidence_notes.append(
                 "Proceeding with assumptions despite missing information: "
@@ -150,7 +154,11 @@ class ManagerAgent:
         queue: list[TaskNode] = [root]
         processed = 0
 
-        while queue and processed < self.max_total_tasks and len(pending_unit_tasks) < self.max_unit_tasks:
+        while (
+            queue
+            and processed < self.max_total_tasks
+            and len(pending_unit_tasks) < self.max_unit_tasks
+        ):
             task = queue.pop(0)
             processed += 1
 
@@ -160,7 +168,9 @@ class ManagerAgent:
 
             if decision == RouteDecision.BLOCK:
                 blocked.append(self._blocked(task, reason, review.missing_requirements))
-                tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                tree = _replace_task(
+                    tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                )
                 continue
 
             context = self.context_agent.gather_context_for_task(
@@ -179,7 +189,9 @@ class ManagerAgent:
                                 context.missing_context,
                             )
                         )
-                        tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                        tree = _replace_task(
+                            tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                        )
                         continue
 
                     confidence_notes.append(
@@ -200,8 +212,12 @@ class ManagerAgent:
 
             if decision == RouteDecision.DECOMPOSE:
                 if task.depth >= self.max_decomposition_depth:
-                    blocked.append(self._blocked(task, "Maximum decomposition depth reached.", []))
-                    tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                    blocked.append(
+                        self._blocked(task, "Maximum decomposition depth reached.", [])
+                    )
+                    tree = _replace_task(
+                        tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                    )
                     continue
 
                 try:
@@ -212,19 +228,34 @@ class ManagerAgent:
                         request_analysis=analysis,
                     )
                 except Exception as exc:
-                    blocked.append(self._blocked(task, f"Decomposition failed: {exc}", []))
-                    tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                    blocked.append(
+                        self._blocked(task, f"Decomposition failed: {exc}", [])
+                    )
+                    tree = _replace_task(
+                        tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                    )
                     continue
 
-                tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.NEEDS_DECOMPOSITION}))
+                tree = _replace_task(
+                    tree,
+                    task.model_copy(update={"status": TaskStatus.NEEDS_DECOMPOSITION}),
+                )
 
                 children = self._child_nodes(parent=task, decomposition=decomposition)
                 children = self._dedupe_task_nodes(children)
-                children, child_errors = self._validate_decomposition_children(parent=task, children=children)
+                children, child_errors = self._validate_decomposition_children(
+                    parent=task, children=children
+                )
 
                 if child_errors:
-                    blocked.append(self._blocked(task, "Invalid decomposition output.", child_errors))
-                    tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                    blocked.append(
+                        self._blocked(
+                            task, "Invalid decomposition output.", child_errors
+                        )
+                    )
+                    tree = _replace_task(
+                        tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                    )
                     continue
 
                 children = self._order_task_nodes(children)
@@ -239,7 +270,9 @@ class ManagerAgent:
                 unit_ok, unit_reason, missing = self._validate_unit_task(task)
                 if not unit_ok:
                     blocked.append(self._blocked(task, unit_reason, missing))
-                    tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.BLOCKED}))
+                    tree = _replace_task(
+                        tree, task.model_copy(update={"status": TaskStatus.BLOCKED})
+                    )
                     continue
 
                 ready = self._execution_ready(task, context)
@@ -248,11 +281,15 @@ class ManagerAgent:
                 context_by_task_id[ready.task_id] = context
                 task_by_id[ready.task_id] = ready
 
-                tree = _replace_task(tree, task.model_copy(update={"status": TaskStatus.CONTEXT_READY}))
+                tree = _replace_task(
+                    tree, task.model_copy(update={"status": TaskStatus.CONTEXT_READY})
+                )
                 continue
 
         if queue:
-            confidence_notes.append("Stopped because max_total_tasks or max_unit_tasks was reached.")
+            confidence_notes.append(
+                "Stopped because max_total_tasks or max_unit_tasks was reached."
+            )
 
         pending_unit_tasks = self._dedupe_final_tasks(pending_unit_tasks)
 
@@ -284,7 +321,9 @@ class ManagerAgent:
             atomic_tasks=pending_unit_tasks,
             context_by_task_id=context_by_task_id,
         )
-        dependency_plan = self._normalize_dependency_plan(dependency_plan, pending_unit_tasks)
+        dependency_plan = self._normalize_dependency_plan(
+            dependency_plan, pending_unit_tasks
+        )
 
         ordered_tasks = [
             task_by_id[task_id]
@@ -292,14 +331,18 @@ class ManagerAgent:
             if task_id in task_by_id
         ]
 
-        blocked_reason_map = {item.task_id: item.reason for item in dependency_plan.blocked_reasons}
+        blocked_reason_map = {
+            item.task_id: item.reason for item in dependency_plan.blocked_reasons
+        }
 
         for ready in ordered_tasks:
             if ready.task_id in dependency_plan.blocked_task_ids:
                 blocked.append(
                     self._blocked_execution_ready(
                         ready,
-                        blocked_reason_map.get(ready.task_id, "Blocked by dependency planner."),
+                        blocked_reason_map.get(
+                            ready.task_id, "Blocked by dependency planner."
+                        ),
                         [],
                     )
                 )
@@ -314,14 +357,17 @@ class ManagerAgent:
             )
 
             if generate_code:
-                coding_result = self.coding_agent.generate_code(task=ready, context_package=context)
+                coding_result = self.coding_agent.generate_code(
+                    task=ready, context_package=context
+                )
                 generated.append(coding_result)
 
                 if coding_result.status != "generated":
                     blocked.append(
                         self._blocked_execution_ready(
                             ready,
-                            coding_result.summary or "CodingAgent blocked code generation.",
+                            coding_result.summary
+                            or "CodingAgent blocked code generation.",
                             coding_result.notes + coding_result.verification_steps,
                         )
                     )
@@ -331,9 +377,11 @@ class ManagerAgent:
 
             final_tasks.append(ready)
             tree = [
-                node.model_copy(update={"status": TaskStatus.EXECUTION_READY})
-                if node.task_id == ready.task_id
-                else node
+                (
+                    node.model_copy(update={"status": TaskStatus.EXECUTION_READY})
+                    if node.task_id == ready.task_id
+                    else node
+                )
                 for node in tree
             ]
 
@@ -345,9 +393,9 @@ class ManagerAgent:
         )
 
         status = (
-            "completed" if final_tasks and not blocked else
-            "blocked" if blocked and not final_tasks else
-            "partial"
+            "completed"
+            if final_tasks and not blocked
+            else "blocked" if blocked and not final_tasks else "partial"
         )
 
         return FinalWorkflowResult(
@@ -501,26 +549,100 @@ class ManagerAgent:
               operation = modify
               path = existing file path
               symbol = new inferred symbol
+              
+            Confidence must be a decimal float from 0.0 to 1.0.
+            Never return percentage values like 80, 90, or 95.
+            Use 0.8, 0.9, or 0.95 instead.
         """
         parsed, _raw = run_llm_json(
             llm_client=self.llm_client,
             model=self.config.model,
             name="project_manager.manager.analyze_request.webapp",
-            system_context= system_context,
-            task_prompt= task_prompt,
+            system_context=system_context,
+            task_prompt=task_prompt,
             response_schema=RequestAnalysisResult.strict_json_schema(),
         )
+        parsed = self._repair_analysis_payload(parsed)
         return RequestAnalysisResult.model_validate(parsed)
 
-    def _root_task_from_analysis(self, request: RequestRecord, analysis: RequestAnalysisResult) -> TaskNode:
-        layer = analysis.affected_layers[0] if analysis.affected_layers else analysis.initial_target.layer
-        target_type = analysis.affected_target_types[0] if analysis.affected_target_types else analysis.initial_target.target_type
-        operation = analysis.likely_operations[0] if analysis.likely_operations else analysis.initial_target.operation
-        target = analysis.initial_target.model_copy(update={
-            "layer": layer,
-            "target_type": target_type,
-            "operation": operation,
-        })
+    def _repair_analysis_payload(self, payload: dict) -> dict:
+        allowed_ops = {
+            "create",
+            "modify",
+            "delete",
+            "register",
+            "validate",
+            "test",
+            "inspect",
+            "rename",
+            "move",
+            "refactor",
+            "none",
+        }
+
+        op_aliases = {
+            "add": "create",
+            "build": "create",
+            "implement": "create",
+            "save": "create",
+            "update": "modify",
+            "change": "modify",
+            "remove": "delete",
+        }
+
+        ops = payload.get("likely_operations") or []
+        repaired_ops = []
+
+        for op in ops:
+            normalized = str(op).strip().lower()
+            normalized = op_aliases.get(normalized, normalized)
+
+            if normalized in allowed_ops and normalized not in repaired_ops:
+                repaired_ops.append(normalized)
+
+        payload["likely_operations"] = repaired_ops or ["none"]
+
+        feature_instruction = payload.get("feature_decompose_instruction")
+        if isinstance(feature_instruction, list):
+            payload["feature_decompose_instruction"] = {
+                "required_unit_tasks": feature_instruction
+            }
+
+        system_instruction = payload.get("system_decompose_instruction")
+        if isinstance(system_instruction, list):
+            payload["system_decompose_instruction"] = {
+                "required_feature_tasks": system_instruction
+            }
+
+        payload.setdefault("confidence", 0.5)
+
+        return payload
+
+    def _root_task_from_analysis(
+        self, request: RequestRecord, analysis: RequestAnalysisResult
+    ) -> TaskNode:
+        layer = (
+            analysis.affected_layers[0]
+            if analysis.affected_layers
+            else analysis.initial_target.layer
+        )
+        target_type = (
+            analysis.affected_target_types[0]
+            if analysis.affected_target_types
+            else analysis.initial_target.target_type
+        )
+        operation = (
+            analysis.likely_operations[0]
+            if analysis.likely_operations
+            else analysis.initial_target.operation
+        )
+        target = analysis.initial_target.model_copy(
+            update={
+                "layer": layer,
+                "target_type": target_type,
+                "operation": operation,
+            }
+        )
         completion_checks = (
             [analysis.expected_outcome or f"Complete: {analysis.optimized_request}"]
             if analysis.inferred_task_level == TaskLevel.UNIT
@@ -542,25 +664,53 @@ class ManagerAgent:
             dependencies=[],
             input_contracts=[],
             output_contracts=[],
-            files_to_edit=[analysis.initial_target.path] if analysis.initial_target.path and operation != Operation.CREATE else [],
-            files_to_create=[analysis.initial_target.path] if analysis.initial_target.path and operation == Operation.CREATE else [],
+            files_to_edit=(
+                [analysis.initial_target.path]
+                if analysis.initial_target.path and operation != Operation.CREATE
+                else []
+            ),
+            files_to_create=(
+                [analysis.initial_target.path]
+                if analysis.initial_target.path and operation == Operation.CREATE
+                else []
+            ),
             completion_checks=completion_checks,
             depth=0,
         )
 
-    def _route_task(self, *, task: TaskNode, root_analysis: RequestAnalysisResult) -> tuple[RouteDecision, str]:
+    def _route_task(
+        self, *, task: TaskNode, root_analysis: RequestAnalysisResult
+    ) -> tuple[RouteDecision, str]:
         if task.task_level == TaskLevel.UNIT:
             return RouteDecision.EXECUTE, "Unit task is ready for coding validation."
 
         if task.task_level == TaskLevel.FEATURE:
-            if task.depth == 0 and root_analysis.next_artifact != "feature_decompose_plan":
-                return RouteDecision.BLOCK, f"Feature root requires feature_decompose_plan, got {root_analysis.next_artifact}."
-            return RouteDecision.DECOMPOSE, "Feature task must decompose into ordered unit coding tasks."
+            if (
+                task.depth == 0
+                and root_analysis.next_artifact != "feature_decompose_plan"
+            ):
+                return (
+                    RouteDecision.BLOCK,
+                    f"Feature root requires feature_decompose_plan, got {root_analysis.next_artifact}.",
+                )
+            return (
+                RouteDecision.DECOMPOSE,
+                "Feature task must decompose into ordered unit coding tasks.",
+            )
 
         if task.task_level == TaskLevel.SYSTEM:
-            if task.depth == 0 and root_analysis.next_artifact != "system_decompose_plan":
-                return RouteDecision.BLOCK, f"System root requires system_decompose_plan, got {root_analysis.next_artifact}."
-            return RouteDecision.DECOMPOSE, "System task must decompose into ordered feature/module tasks."
+            if (
+                task.depth == 0
+                and root_analysis.next_artifact != "system_decompose_plan"
+            ):
+                return (
+                    RouteDecision.BLOCK,
+                    f"System root requires system_decompose_plan, got {root_analysis.next_artifact}.",
+                )
+            return (
+                RouteDecision.DECOMPOSE,
+                "System task must decompose into ordered feature/module tasks.",
+            )
 
         return RouteDecision.BLOCK, "Unknown task level routing state."
 
@@ -580,14 +730,20 @@ class ManagerAgent:
             return TaskLevel.UNIT
         return None
 
-    def _review_from_decision(self, task: TaskNode, decision: RouteDecision, reason: str) -> TaskReadinessReview:
+    def _review_from_decision(
+        self, task: TaskNode, decision: RouteDecision, reason: str
+    ) -> TaskReadinessReview:
         return TaskReadinessReview(
             task_id=task.task_id,
             is_execution_ready=decision == RouteDecision.EXECUTE,
             needs_decomposition=decision == RouteDecision.DECOMPOSE,
             blocked=decision == RouteDecision.BLOCK,
             confidence=1.0,
-            recommended_next_task_level=self._expected_child_level(task) if decision == RouteDecision.DECOMPOSE else None,
+            recommended_next_task_level=(
+                self._expected_child_level(task)
+                if decision == RouteDecision.DECOMPOSE
+                else None
+            ),
             missing_requirements=[] if decision != RouteDecision.BLOCK else [reason],
             reasoning_summary=reason,
         )
@@ -602,7 +758,9 @@ class ManagerAgent:
         if task.operation == Operation.NONE:
             missing.append("operation is none")
 
-        has_target_path = bool(task.target.path or task.files_to_edit or task.files_to_create)
+        has_target_path = bool(
+            task.target.path or task.files_to_edit or task.files_to_create
+        )
         has_precise_symbol = bool(
             task.target.symbol
             or task.target.route_path
@@ -612,16 +770,24 @@ class ManagerAgent:
 
         if not has_target_path and not has_precise_symbol:
             missing.append("target path, route, symbol, schema, or table is missing")
-        if task.operation == Operation.CREATE and not task.files_to_create and not task.target.path:
+        if (
+            task.operation == Operation.CREATE
+            and not task.files_to_create
+            and not task.target.path
+        ):
             missing.append("create operation requires files_to_create or target.path")
         if task.operation in {Operation.MODIFY, Operation.REGISTER, Operation.TEST}:
             if not task.files_to_edit and not task.target.path:
-                missing.append(f"{task.operation.value} operation requires files_to_edit or target.path")
+                missing.append(
+                    f"{task.operation.value} operation requires files_to_edit or target.path"
+                )
         if not task.completion_checks:
             missing.append("completion_checks are missing")
 
         text = task.effective_instruction.lower()
-        if any(phrase in text for phrase in _BROAD_UNIT_PHRASES) and not (has_target_path and has_precise_symbol):
+        if any(phrase in text for phrase in _BROAD_UNIT_PHRASES) and not (
+            has_target_path and has_precise_symbol
+        ):
             missing.append("instruction is too broad for unit execution")
 
         if missing:
@@ -642,13 +808,20 @@ class ManagerAgent:
             return [], ["Decomposition returned no child tasks."]
 
         valid: list[TaskNode] = []
-        seen: set[tuple[str, str, str, str | None, str | None, str | None, str | None, str]] = set()
+        seen: set[
+            tuple[str, str, str, str | None, str | None, str | None, str | None, str]
+        ] = set()
 
         for child in children:
             if child.task_level != expected:
-                errors.append(f"Child {child.task_id} has invalid level {child.task_level.value}; expected {expected.value}.")
+                errors.append(
+                    f"Child {child.task_id} has invalid level {child.task_level.value}; expected {expected.value}."
+                )
                 continue
-            if child.task_description.strip().lower() == parent.effective_instruction.strip().lower():
+            if (
+                child.task_description.strip().lower()
+                == parent.effective_instruction.strip().lower()
+            ):
                 errors.append(f"Child {child.task_id} repeats parent instruction.")
                 continue
             if child.depth != parent.depth + 1:
@@ -675,9 +848,15 @@ class ManagerAgent:
 
         child_ids = {child.task_id for child in valid}
         for child in valid:
-            missing_deps = [dep_id for dep_id in child.depends_on_task_ids if dep_id not in child_ids]
+            missing_deps = [
+                dep_id
+                for dep_id in child.depends_on_task_ids
+                if dep_id not in child_ids
+            ]
             if missing_deps:
-                errors.append(f"Child {child.task_id} depends on unknown sibling task ids: {missing_deps}.")
+                errors.append(
+                    f"Child {child.task_id} depends on unknown sibling task ids: {missing_deps}."
+                )
 
         if self._has_dependency_cycle(valid):
             errors.append("Decomposition child dependency graph contains a cycle.")
@@ -686,11 +865,18 @@ class ManagerAgent:
 
         return valid, errors
 
-    def _child_nodes(self, *, parent: TaskNode, decomposition: DecompositionResult) -> list[TaskNode]:
+    def _child_nodes(
+        self, *, parent: TaskNode, decomposition: DecompositionResult
+    ) -> list[TaskNode]:
         drafts = list(decomposition.child_tasks)
         if decomposition.ordered_child_local_ids:
-            order = {local_id: idx for idx, local_id in enumerate(decomposition.ordered_child_local_ids)}
-            drafts = sorted(enumerate(drafts), key=lambda item: order.get(item[1].local_id, item[0]))
+            order = {
+                local_id: idx
+                for idx, local_id in enumerate(decomposition.ordered_child_local_ids)
+            }
+            drafts = sorted(
+                enumerate(drafts), key=lambda item: order.get(item[1].local_id, item[0])
+            )
             drafts = [draft for _, draft in drafts]
 
         local_to_task_id: dict[str, str] = {}
@@ -718,30 +904,34 @@ class ManagerAgent:
                 if dep in local_to_task_id
             ]
 
-            children.append(TaskNode(
-                task_id=generated_ids[idx],
-                parent_task_id=parent.task_id,
-                local_id=local_id,
-                depends_on_task_ids=depends_on_task_ids,
-                task_level=child.task_level,
-                layer=child.layer,
-                target_type=child.target_type,
-                operation=child.operation,
-                task_description=child.task_description,
-                optimized_description=child.task_description,
-                target=target,
-                expected_output=child.expected_output,
-                dependencies=child.dependencies,
-                input_contracts=child.input_contracts,
-                output_contracts=child.output_contracts,
-                files_to_edit=child.files_to_edit,
-                files_to_create=child.files_to_create,
-                completion_checks=child.completion_checks,
-                depth=parent.depth + 1,
-            ))
+            children.append(
+                TaskNode(
+                    task_id=generated_ids[idx],
+                    parent_task_id=parent.task_id,
+                    local_id=local_id,
+                    depends_on_task_ids=depends_on_task_ids,
+                    task_level=child.task_level,
+                    layer=child.layer,
+                    target_type=child.target_type,
+                    operation=child.operation,
+                    task_description=child.task_description,
+                    optimized_description=child.task_description,
+                    target=target,
+                    expected_output=child.expected_output,
+                    dependencies=child.dependencies,
+                    input_contracts=child.input_contracts,
+                    output_contracts=child.output_contracts,
+                    files_to_edit=child.files_to_edit,
+                    files_to_create=child.files_to_create,
+                    completion_checks=child.completion_checks,
+                    depth=parent.depth + 1,
+                )
+            )
         return children
 
-    def _execution_ready(self, task: TaskNode, context: ContextPackage) -> ExecutionReadyTask:
+    def _execution_ready(
+        self, task: TaskNode, context: ContextPackage
+    ) -> ExecutionReadyTask:
         return ExecutionReadyTask(
             task_id=task.task_id,
             instruction=task.effective_instruction,
@@ -755,8 +945,18 @@ class ManagerAgent:
             input_contracts=task.input_contracts,
             output_contracts=task.output_contracts,
             context_id=context.context_id,
-            files_to_edit=task.files_to_edit or ([task.target.path] if task.target.path and task.operation != Operation.CREATE else []),
-            files_to_create=task.files_to_create or ([task.target.path] if task.target.path and task.operation == Operation.CREATE else []),
+            files_to_edit=task.files_to_edit
+            or (
+                [task.target.path]
+                if task.target.path and task.operation != Operation.CREATE
+                else []
+            ),
+            files_to_create=task.files_to_create
+            or (
+                [task.target.path]
+                if task.target.path and task.operation == Operation.CREATE
+                else []
+            ),
             completion_checks=task.completion_checks,
         )
 
@@ -788,21 +988,26 @@ class ManagerAgent:
         dependency_plan: AtomicDependencyPlan,
         generated_by_task_id: dict[str, CodingTaskResult],
     ) -> ContextPackage:
-        dependency_ids = self._dependency_chain(task_id=task_id, dependency_plan=dependency_plan)
+        dependency_ids = self._dependency_chain(
+            task_id=task_id, dependency_plan=dependency_plan
+        )
         relevant_results = [
             generated_by_task_id[dep_id].to_payload()
             for dep_id in dependency_ids
-            if dep_id in generated_by_task_id and generated_by_task_id[dep_id].status == "generated"
+            if dep_id in generated_by_task_id
+            and generated_by_task_id[dep_id].status == "generated"
         ]
         if not relevant_results:
             return context
-        return context.model_copy(update={
-            "assembled_context": (
-                context.assembled_context
-                + "\n\n## Generated Dependency Context\n"
-                + json.dumps(relevant_results, indent=2, ensure_ascii=False)
-            )
-        })
+        return context.model_copy(
+            update={
+                "assembled_context": (
+                    context.assembled_context
+                    + "\n\n## Generated Dependency Context\n"
+                    + json.dumps(relevant_results, indent=2, ensure_ascii=False)
+                )
+            }
+        )
 
     def _blocked(self, task: TaskNode, reason: str, missing: list[str]) -> BlockedTask:
         return BlockedTask(
@@ -833,7 +1038,9 @@ class ManagerAgent:
             missing_context=missing,
         )
 
-    def _can_execute_with_weak_context(self, task: TaskNode, context: ContextPackage) -> bool:
+    def _can_execute_with_weak_context(
+        self, task: TaskNode, context: ContextPackage
+    ) -> bool:
         if task.operation != Operation.CREATE:
             return False
         if task.task_level != TaskLevel.UNIT:
@@ -863,11 +1070,21 @@ class ManagerAgent:
             if task_id not in ordered:
                 ordered.append(task_id)
 
-        return dependency_plan.model_copy(update={
-            "ordered_task_ids": ordered,
-            "blocked_task_ids": [task_id for task_id in dependency_plan.blocked_task_ids if task_id in known],
-            "blocked_reasons": [item for item in dependency_plan.blocked_reasons if item.task_id in known],
-        })
+        return dependency_plan.model_copy(
+            update={
+                "ordered_task_ids": ordered,
+                "blocked_task_ids": [
+                    task_id
+                    for task_id in dependency_plan.blocked_task_ids
+                    if task_id in known
+                ],
+                "blocked_reasons": [
+                    item
+                    for item in dependency_plan.blocked_reasons
+                    if item.task_id in known
+                ],
+            }
+        )
 
     def _topological_task_ids(self, tasks: list[ExecutionReadyTask]) -> list[str]:
         by_id = {task.task_id: task for task in tasks}
@@ -883,7 +1100,9 @@ class ManagerAgent:
         while ready:
             task_id = ready.pop(0)
             ordered.append(task_id)
-            for child_id in sorted(outgoing[task_id], key=lambda x: list(by_id).index(x)):
+            for child_id in sorted(
+                outgoing[task_id], key=lambda x: list(by_id).index(x)
+            ):
                 indegree[child_id] -= 1
                 if indegree[child_id] == 0:
                     ready.append(child_id)
@@ -934,8 +1153,12 @@ class ManagerAgent:
                     ready.append(child_id)
         return visited != len(tasks)
 
-    def _dedupe_final_tasks(self, tasks: list[ExecutionReadyTask]) -> list[ExecutionReadyTask]:
-        seen: set[tuple[str, str, str, str | None, str | None, str | None, str | None, str]] = set()
+    def _dedupe_final_tasks(
+        self, tasks: list[ExecutionReadyTask]
+    ) -> list[ExecutionReadyTask]:
+        seen: set[
+            tuple[str, str, str, str | None, str | None, str | None, str | None, str]
+        ] = set()
         deduped: list[ExecutionReadyTask] = []
         for task in tasks:
             key = (
@@ -955,7 +1178,9 @@ class ManagerAgent:
         return deduped
 
     def _dedupe_task_nodes(self, tasks: list[TaskNode]) -> list[TaskNode]:
-        seen: set[tuple[str, str, str, str | None, str | None, str | None, str | None, str]] = set()
+        seen: set[
+            tuple[str, str, str, str | None, str | None, str | None, str | None, str]
+        ] = set()
         out: list[TaskNode] = []
         for task in tasks:
             key = (
@@ -975,7 +1200,9 @@ class ManagerAgent:
         return out
 
     def _new_id(self, prefix: str) -> str:
-        return f"{prefix}_{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}_{uuid4().hex[:8]}"
+        return (
+            f"{prefix}_{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}_{uuid4().hex[:8]}"
+        )
 
 
 def _replace_task(tasks: list[TaskNode], updated: TaskNode) -> list[TaskNode]:

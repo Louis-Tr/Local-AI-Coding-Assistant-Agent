@@ -1,10 +1,11 @@
 {
   "indexing_config": {
-    "repo_root": "D:\\Local-AI-Coding-Assistant-Agent\\simple_project",
+    "repo_root": "/Users/louistran/PycharmProjects/Local-AI-Coding-Assistant-Agent/simple_project/backend",
     "index_store_dir": ".index"
   },
   "snapshot_dir": ".snapshots",
-  "openai_api_key": "",
+  "default_llm_provider": "lmstudio",
+  "openai_api_key": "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",
 
   "context_agent": {
     "enabled": true,

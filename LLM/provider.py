@@ -235,3 +235,60 @@ class OpenAIProvider(BaseLLMProvider):
     def _safe_schema_name(self, name: str) -> str:
         cleaned = re.sub(r"[^a-zA-Z0-9_-]", "_", name).strip("_")
         return cleaned or "structured_output"
+
+class LMStudioProvider(BaseLLMProvider):
+    provider_name = "lmstudio"
+
+    BASE_URL = "http://127.0.0.1:1234/v1"
+    API_KEY = "lm-studio"
+    MODEL = "qwen2.5-coder-3b-instruct"
+
+    def __init__(self) -> None:
+        from openai import OpenAI
+
+        self.client = OpenAI(
+            base_url=self.BASE_URL,
+            api_key=self.API_KEY,
+        )
+
+    def generate(self, request: LLMRequest) -> LLMResponse:
+        model = self.MODEL
+
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": msg.role, "content": msg.content}
+                for msg in request.messages
+            ],
+            "temperature": 0,
+        }
+
+        if request.max_tokens is not None:
+            kwargs["max_tokens"] = request.max_tokens
+
+        if request.response_format is not None:
+            schema_name = self._safe_schema_name(
+                str(request.metadata.get("task_name", "structured_output"))
+            )
+
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": request.response_format,
+                    "strict": True,
+                },
+            }
+
+        response = self.client.chat.completions.create(**kwargs)
+
+        return LLMResponse(
+            content=response.choices[0].message.content or "",
+            model=model,
+            provider=self.provider_name,
+            raw=response,
+        )
+
+    def _safe_schema_name(self, name: str) -> str:
+        cleaned = re.sub(r"[^a-zA-Z0-9_-]", "_", name).strip("_")
+        return cleaned or "structured_output"

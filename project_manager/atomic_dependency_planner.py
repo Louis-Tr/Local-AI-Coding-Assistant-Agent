@@ -36,7 +36,8 @@ class AtomicDependencyPlanner:
         if llm_client is None:
             llm_client = build_default_llm_client(
                 api_key=project_config.openai_api_key,
-                default_model=project_config.manager_agent.model,
+                default_model=project_config.context_agent.model,
+                provider=project_config.default_llm_provider,
             )
         return cls(llm_client=llm_client, config=project_config.manager_agent)
 
@@ -111,12 +112,16 @@ Rules:
         tasks: list[ExecutionReadyTask],
     ) -> AtomicDependencyPlan:
         known = {task.task_id for task in tasks}
-        info_by_id = {info.task_id: info for info in plan.dependencies if info.task_id in known}
+        info_by_id = {
+            info.task_id: info for info in plan.dependencies if info.task_id in known
+        }
 
         merged_infos: list[AtomicDependencyInfo] = []
         for task in tasks:
             existing = info_by_id.get(task.task_id)
-            explicit = [dep_id for dep_id in task.depends_on_task_ids if dep_id in known]
+            explicit = [
+                dep_id for dep_id in task.depends_on_task_ids if dep_id in known
+            ]
             if existing is None:
                 merged_infos.append(
                     AtomicDependencyInfo(
@@ -129,7 +134,9 @@ Rules:
                 continue
 
             depends = list(dict.fromkeys([*existing.depends_on_task_ids, *explicit]))
-            merged_infos.append(existing.model_copy(update={"depends_on_task_ids": depends}))
+            merged_infos.append(
+                existing.model_copy(update={"depends_on_task_ids": depends})
+            )
 
         explicit_order = self._topological_order(tasks, merged_infos)
         ordered: list[str] = []
@@ -144,8 +151,12 @@ Rules:
             update={
                 "ordered_task_ids": ordered,
                 "dependencies": merged_infos,
-                "blocked_task_ids": [task_id for task_id in plan.blocked_task_ids if task_id in known],
-                "blocked_reasons": [item for item in plan.blocked_reasons if item.task_id in known],
+                "blocked_task_ids": [
+                    task_id for task_id in plan.blocked_task_ids if task_id in known
+                ],
+                "blocked_reasons": [
+                    item for item in plan.blocked_reasons if item.task_id in known
+                ],
             }
         )
 
@@ -167,7 +178,10 @@ Rules:
                     indegree[info.task_id] += 1
                     outgoing[dep_id].add(info.task_id)
 
-        ready = sorted([task_id for task_id, degree in indegree.items() if degree == 0], key=known_order.get)
+        ready = sorted(
+            [task_id for task_id, degree in indegree.items() if degree == 0],
+            key=known_order.get,
+        )
         ordered: list[str] = []
         while ready:
             task_id = ready.pop(0)

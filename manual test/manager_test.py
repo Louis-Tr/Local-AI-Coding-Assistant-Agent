@@ -16,6 +16,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+ONLY_CASE_IDS = {
+    "feature_03_favourite_animal_backend_only",
+}
+
 REQUEST_CASES = [
     # -------------------------
     # UNIT expected
@@ -35,7 +39,6 @@ REQUEST_CASES = [
         "expected_level": "unit",
         "raw_user_request": "Change the console message in backend/server.ts from 'sum:' to 'result:'.",
     },
-
     # -------------------------
     # FEATURE expected
     # -------------------------
@@ -54,7 +57,6 @@ REQUEST_CASES = [
         "expected_level": "feature",
         "raw_user_request": "Add a backend route-style function that saves a user's favourite animal using MongoDB. DB configuration will be added later. Follow getSumRoute and math.service.ts.",
     },
-
     # -------------------------
     # SYSTEM expected
     # -------------------------
@@ -89,7 +91,9 @@ def to_jsonable(value):
 def pretty_print_result(title: str, result: object) -> None:
     print(f"\n=== {title} ===")
     try:
-        print(json.dumps(to_jsonable(result), indent=2, ensure_ascii=False, default=str))
+        print(
+            json.dumps(to_jsonable(result), indent=2, ensure_ascii=False, default=str)
+        )
     except TypeError:
         pprint(result, sort_dicts=False, width=160)
 
@@ -164,13 +168,13 @@ def make_request_record(raw_user_request: str) -> RequestRecord:
 
 def main() -> None:
     run_started_at = datetime.now(timezone.utc).isoformat()
-    output_dir = Path(r"D:\Local-AI-Coding-Assistant-Agent\manual test\manager_analysis_runs")
+    output_dir = Path(__file__).parent / "manager_analysis_runs"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path = output_dir / f"manager_analysis_batch_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}.json"
+    output_path = output_dir / "output.json"
 
     pipeline = BuildController.build_pipeline_from_file(
-        config_path=r"D:\Local-AI-Coding-Assistant-Agent\sample_config.json",
+        config_path=r"/Users/louistran/PycharmProjects/Local-AI-Coding-Assistant-Agent/sample_config.json",
         metadata={"source": "manager_analyze_batch_test"},
     )
 
@@ -192,7 +196,13 @@ def main() -> None:
         "cases": [],
     }
 
-    for idx, case in enumerate(REQUEST_CASES, start=1):
+    cases_to_run = [
+        case
+        for case in REQUEST_CASES
+        if not ONLY_CASE_IDS or case["case_id"] in ONLY_CASE_IDS
+    ]
+
+    for idx, case in enumerate(cases_to_run, start=1):
         print(f"\n\n=== RUNNING CASE {idx}/{len(REQUEST_CASES)}: {case['case_id']} ===")
         print(f"expected_level: {case['expected_level']}")
         print(f"raw_user_request: {case['raw_user_request']}")

@@ -23,6 +23,7 @@ class AgentConfig:
 class ProjectConfig:
     indexing_config: IndexingConfig
     snapshot_dir: str = ".snapshots"
+    default_llm_provider: str = "openai"
     openai_api_key: str = ""
     context_agent: AgentConfig = field(default_factory=AgentConfig)
     decompose_agent: AgentConfig = field(default_factory=AgentConfig)
@@ -45,7 +46,11 @@ class ProjectConfig:
             decompose_agent=_agent(data.get("decompose_agent")),
             task_agent=_agent(data.get("task_agent")),
             manager_agent=_agent(data.get("manager_agent")),
-            coding_agent=_agent(data.get("coding_agent") or data.get("execution_agent") or data.get("manager_agent")),
+            coding_agent=_agent(
+                data.get("coding_agent")
+                or data.get("execution_agent")
+                or data.get("manager_agent")
+            ),
             metadata=dict(data.get("metadata") or {}),
         )
 

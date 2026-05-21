@@ -53,6 +53,7 @@ class ContextManagementAgent:
             llm_client = build_default_llm_client(
                 api_key=project_config.openai_api_key,
                 default_model=project_config.context_agent.model,
+                provider=project_config.default_llm_provider,
             )
         if index_controller is None:
             index_controller = _build_index_controller(project_config)
@@ -73,7 +74,9 @@ class ContextManagementAgent:
 
         status = self._safe_call("get_index_status")
         structure = self._safe_call("get_project_structure")
-        project_context = self._safe_call("get_project_context", max_tokens=max_tokens // 2)
+        project_context = self._safe_call(
+            "get_project_context", max_tokens=max_tokens // 2
+        )
 
         items = [
             ContextItem(
@@ -90,7 +93,9 @@ class ContextManagementAgent:
                 content=self._stringify(_to_payload(structure), limit=9000),
             ),
         ]
-        items.extend(self._units_to_items(project_context, reason="global project context"))
+        items.extend(
+            self._units_to_items(project_context, reason="global project context")
+        )
 
         plan = ContextRetrievalPlan(
             task_id="global",
@@ -145,7 +150,9 @@ class ContextManagementAgent:
             task_description = task.effective_instruction
             task_level = task.task_level
         if task_id is None or task_description is None or task_level is None:
-            raise ValueError("gather_context_for_task requires either task or task_id/task_description/task_level.")
+            raise ValueError(
+                "gather_context_for_task requires either task or task_id/task_description/task_level."
+            )
 
         parsed_level = TaskLevel.parse(task_level)
         project_structure = self._get_project_structure_text()
@@ -165,7 +172,9 @@ class ContextManagementAgent:
 
         for attempt in range(self.max_retries + 1):
             context_items = self._retrieve_plan(plan)
-            assembled = self._assemble_context(task_description, parsed_level, plan, context_items)
+            assembled = self._assemble_context(
+                task_description, parsed_level, plan, context_items
+            )
 
             last_review = self._review_quality(
                 task_description=task_description,
@@ -174,7 +183,10 @@ class ContextManagementAgent:
                 assembled_context=assembled,
             )
 
-            sufficient = last_review.sufficient or last_review.confidence >= self.confidence_threshold
+            sufficient = (
+                last_review.sufficient
+                or last_review.confidence >= self.confidence_threshold
+            )
             if sufficient:
                 return self._package(
                     task_id=task_id,
@@ -182,7 +194,9 @@ class ContextManagementAgent:
                     plan=plan,
                     items=context_items,
                     assembled=assembled,
-                    review=last_review.model_copy(update={"sufficient": True, "missing_context": []}),
+                    review=last_review.model_copy(
+                        update={"sufficient": True, "missing_context": []}
+                    ),
                     sufficient=True,
                 )
 
@@ -215,7 +229,11 @@ class ContextManagementAgent:
         context_goal: str,
         project_structure: str,
     ) -> ContextRetrievalPlan:
-        task_payload = task.to_payload() if task is not None else {"task_description": task_description, "task_level": task_level.value}
+        task_payload = (
+            task.to_payload()
+            if task is not None
+            else {"task_description": task_description, "task_level": task_level.value}
+        )
         prompt = f"""
 You are the ContextManagementAgent retrieval planner for a deterministic web/app coding workflow.
 
@@ -256,9 +274,15 @@ Rules:
             updates: dict[str, Any] = {}
             if task.layer != AppLayer.UNKNOWN and task.layer not in plan.target_layers:
                 updates["target_layers"] = [*plan.target_layers, task.layer]
-            if task.target_type != TargetType.UNKNOWN and task.target_type not in plan.target_types:
+            if (
+                task.target_type != TargetType.UNKNOWN
+                and task.target_type not in plan.target_types
+            ):
                 updates["target_types"] = [*plan.target_types, task.target_type]
-            if task.operation.value != "none" and task.operation not in plan.target_operations:
+            if (
+                task.operation.value != "none"
+                and task.operation not in plan.target_operations
+            ):
                 updates["target_operations"] = [*plan.target_operations, task.operation]
             if task.target.path and task.target.path not in plan.target_paths:
                 updates["target_paths"] = [*plan.target_paths, task.target.path]
@@ -268,37 +292,56 @@ Rules:
                 updates["route_method"] = task.target.route_method
             if task.target.route_path and not plan.route_path:
                 updates["route_path"] = task.target.route_path
-            if task.target.schema_name and task.target.schema_name not in plan.target_schemas:
-                updates["target_schemas"] = [*plan.target_schemas, task.target.schema_name]
-            if task.target.table_name and task.target.table_name not in plan.target_tables:
+            if (
+                task.target.schema_name
+                and task.target.schema_name not in plan.target_schemas
+            ):
+                updates["target_schemas"] = [
+                    *plan.target_schemas,
+                    task.target.schema_name,
+                ]
+            if (
+                task.target.table_name
+                and task.target.table_name not in plan.target_tables
+            ):
                 updates["target_tables"] = [*plan.target_tables, task.target.table_name]
-            if task.target.package_name and task.target.package_name not in plan.target_packages:
-                updates["target_packages"] = [*plan.target_packages, task.target.package_name]
+            if (
+                task.target.package_name
+                and task.target.package_name not in plan.target_packages
+            ):
+                updates["target_packages"] = [
+                    *plan.target_packages,
+                    task.target.package_name,
+                ]
             if updates:
                 plan = plan.model_copy(update=updates)
 
-        if not any([
-            plan.target_layers,
-            plan.target_types,
-            plan.target_paths,
-            plan.target_symbols,
-            plan.route_path,
-            plan.target_routes,
-            plan.target_schemas,
-            plan.target_tables,
-            plan.target_packages,
-            plan.needs,
-        ]):
-            plan = plan.model_copy(update={
-                "reasoning_summary": "Fallback retrieval from task text.",
-                "needs": [
-                    ContextRetrievalNeed(
-                        scope=RetrievalScope.AUTO,
-                        query=task_description,
-                        reason="fallback task query",
-                    )
-                ],
-            })
+        if not any(
+            [
+                plan.target_layers,
+                plan.target_types,
+                plan.target_paths,
+                plan.target_symbols,
+                plan.route_path,
+                plan.target_routes,
+                plan.target_schemas,
+                plan.target_tables,
+                plan.target_packages,
+                plan.needs,
+            ]
+        ):
+            plan = plan.model_copy(
+                update={
+                    "reasoning_summary": "Fallback retrieval from task text.",
+                    "needs": [
+                        ContextRetrievalNeed(
+                            scope=RetrievalScope.AUTO,
+                            query=task_description,
+                            reason="fallback task query",
+                        )
+                    ],
+                }
+            )
         return plan
 
     def _retrieve_plan(self, plan: ContextRetrievalPlan) -> list[ContextItem]:
@@ -367,33 +410,65 @@ Rules:
 
     def _retrieve_need(self, need: ContextRetrievalNeed) -> Any:
         idx = self.index_controller
-        q = need.path or need.symbol or need.route_path or need.schema_name or need.table_name or need.package_name or need.query
+        q = (
+            need.path
+            or need.symbol
+            or need.route_path
+            or need.schema_name
+            or need.table_name
+            or need.package_name
+            or need.query
+        )
         try:
             match need.scope:
                 case RetrievalScope.PROJECT:
-                    return _call_first(idx, [("get_project_context", {"max_tokens": 8000}), ("get_project_structure", {})])
+                    return _call_first(
+                        idx,
+                        [
+                            ("get_project_context", {"max_tokens": 8000}),
+                            ("get_project_structure", {}),
+                        ],
+                    )
                 case RetrievalScope.LAYER:
                     return idx.get_layer_context(need.layer.value)
                 case RetrievalScope.MODULE:
-                    return idx.search_by_target(layer=need.layer.value if need.layer != AppLayer.UNKNOWN else None, target_type="module", limit=20)
+                    return idx.search_by_target(
+                        layer=(
+                            need.layer.value if need.layer != AppLayer.UNKNOWN else None
+                        ),
+                        target_type="module",
+                        limit=20,
+                    )
                 case RetrievalScope.FILE:
                     return idx.get_file_context(q)
                 case RetrievalScope.SYMBOL:
-                    return idx.get_symbol_context(q) if hasattr(idx, "get_symbol_context") else idx.search_symbols(q)
+                    return (
+                        idx.get_symbol_context(q)
+                        if hasattr(idx, "get_symbol_context")
+                        else idx.search_symbols(q)
+                    )
                 case RetrievalScope.ROUTE:
-                    return idx.get_route_context(need.route_path or q, route_method=need.route_method)
+                    return idx.get_route_context(
+                        need.route_path or q, route_method=need.route_method
+                    )
                 case RetrievalScope.SCHEMA:
                     return idx.get_schema_context(need.schema_name or q)
                 case RetrievalScope.TABLE:
                     return idx.get_table_context(need.table_name or q)
                 case RetrievalScope.COMPONENT:
-                    return idx.search_by_target(target_type="component", symbol=q, limit=20)
+                    return idx.search_by_target(
+                        target_type="component", symbol=q, limit=20
+                    )
                 case RetrievalScope.TEST:
                     return idx.search_by_target(layer="test", limit=20)
                 case RetrievalScope.CONFIG:
                     return idx.search_by_target(layer="config", limit=20)
                 case RetrievalScope.PACKAGE:
-                    return idx.search_by_target(target_type="package", package_name=need.package_name or q, limit=20)
+                    return idx.search_by_target(
+                        target_type="package",
+                        package_name=need.package_name or q,
+                        limit=20,
+                    )
                 case RetrievalScope.AUTO:
                     if hasattr(idx, "search_full_text"):
                         return idx.search_full_text(q)
@@ -403,7 +478,9 @@ Rules:
         except Exception as exc:
             return {"retrieval_error": str(exc), "need": need.to_payload()}
 
-    def _items_from_raw_need(self, need: ContextRetrievalNeed, raw: Any) -> list[ContextItem]:
+    def _items_from_raw_need(
+        self, need: ContextRetrievalNeed, raw: Any
+    ) -> list[ContextItem]:
         if raw is None:
             return []
         units = raw if isinstance(raw, list) else getattr(raw, "units", None)
@@ -415,7 +492,13 @@ Rules:
         return [
             ContextItem(
                 type=self._item_type(need.scope),
-                source_id=need.path or need.symbol or need.route_path or need.schema_name or need.table_name or need.package_name or need.query,
+                source_id=need.path
+                or need.symbol
+                or need.route_path
+                or need.schema_name
+                or need.table_name
+                or need.package_name
+                or need.query,
                 layer=need.layer,
                 target_type=need.target_type,
                 path=need.path,
@@ -442,7 +525,9 @@ Rules:
         if units is None and isinstance(result, dict):
             units = result.get("units")
         if units:
-            return self._units_to_items(units, reason="primary index.retrieve_context unit")
+            return self._units_to_items(
+                units, reason="primary index.retrieve_context unit"
+            )
         return [
             ContextItem(
                 type=ContextItemType.SUMMARY,
@@ -462,52 +547,88 @@ Rules:
                 metadata = unit.get("metadata") or {}
                 content = unit.get("source_snippet") or unit.get("content") or ""
                 path = unit.get("file_path") or unit.get("path") or node.get("path")
-                source_id = node.get("stable_id") or unit.get("source_id") or f"unit_{idx}"
-                layer = _enum_or(AppLayer, node.get("layer") or metadata.get("layer"), AppLayer.UNKNOWN)
-                target_type = _enum_or(TargetType, node.get("target_type") or metadata.get("target_type"), None)
+                source_id = (
+                    node.get("stable_id") or unit.get("source_id") or f"unit_{idx}"
+                )
+                layer = _enum_or(
+                    AppLayer,
+                    node.get("layer") or metadata.get("layer"),
+                    AppLayer.UNKNOWN,
+                )
+                target_type = _enum_or(
+                    TargetType,
+                    node.get("target_type") or metadata.get("target_type"),
+                    None,
+                )
                 item_type = _context_type_from_target(target_type, node.get("kind"))
-                items.append(ContextItem(
+                items.append(
+                    ContextItem(
+                        type=item_type,
+                        source_id=str(source_id),
+                        layer=layer,
+                        target_type=target_type,
+                        path=path,
+                        symbol=node.get("name") or metadata.get("symbol"),
+                        route_method=node.get("route_method"),
+                        route_path=node.get("route_path"),
+                        schema_name=node.get("schema_name"),
+                        table_name=node.get("table_name"),
+                        package_name=node.get("package_name"),
+                        reason=reason,
+                        content=self._stringify(content or unit, limit=12000),
+                        metadata=dict(metadata or {}),
+                    )
+                )
+                continue
+
+            node = getattr(unit, "node", None)
+            metadata = getattr(unit, "metadata", None) or {}
+            content = (
+                getattr(unit, "source_snippet", None)
+                or getattr(unit, "content", None)
+                or ""
+            )
+            path = (
+                getattr(unit, "file_path", None)
+                or getattr(unit, "path", None)
+                or getattr(node, "path", None)
+            )
+            source_id = (
+                getattr(node, "stable_id", None)
+                or getattr(unit, "source_id", None)
+                or f"unit_{idx}"
+            )
+            layer = _enum_or(
+                AppLayer,
+                getattr(node, "layer", None) or metadata.get("layer"),
+                AppLayer.UNKNOWN,
+            )
+            target_type = _enum_or(
+                TargetType,
+                getattr(node, "target_type", None) or metadata.get("target_type"),
+                None,
+            )
+            item_type = _context_type_from_target(
+                target_type, getattr(node, "kind", None)
+            )
+            items.append(
+                ContextItem(
                     type=item_type,
                     source_id=str(source_id),
                     layer=layer,
                     target_type=target_type,
                     path=path,
-                    symbol=node.get("name") or metadata.get("symbol"),
-                    route_method=node.get("route_method"),
-                    route_path=node.get("route_path"),
-                    schema_name=node.get("schema_name"),
-                    table_name=node.get("table_name"),
-                    package_name=node.get("package_name"),
+                    symbol=getattr(node, "name", None) or metadata.get("symbol"),
+                    route_method=getattr(node, "route_method", None),
+                    route_path=getattr(node, "route_path", None),
+                    schema_name=getattr(node, "schema_name", None),
+                    table_name=getattr(node, "table_name", None),
+                    package_name=getattr(node, "package_name", None),
                     reason=reason,
-                    content=self._stringify(content or unit, limit=12000),
+                    content=self._stringify(content or _to_payload(unit), limit=12000),
                     metadata=dict(metadata or {}),
-                ))
-                continue
-
-            node = getattr(unit, "node", None)
-            metadata = getattr(unit, "metadata", None) or {}
-            content = getattr(unit, "source_snippet", None) or getattr(unit, "content", None) or ""
-            path = getattr(unit, "file_path", None) or getattr(unit, "path", None) or getattr(node, "path", None)
-            source_id = getattr(node, "stable_id", None) or getattr(unit, "source_id", None) or f"unit_{idx}"
-            layer = _enum_or(AppLayer, getattr(node, "layer", None) or metadata.get("layer"), AppLayer.UNKNOWN)
-            target_type = _enum_or(TargetType, getattr(node, "target_type", None) or metadata.get("target_type"), None)
-            item_type = _context_type_from_target(target_type, getattr(node, "kind", None))
-            items.append(ContextItem(
-                type=item_type,
-                source_id=str(source_id),
-                layer=layer,
-                target_type=target_type,
-                path=path,
-                symbol=getattr(node, "name", None) or metadata.get("symbol"),
-                route_method=getattr(node, "route_method", None),
-                route_path=getattr(node, "route_path", None),
-                schema_name=getattr(node, "schema_name", None),
-                table_name=getattr(node, "table_name", None),
-                package_name=getattr(node, "package_name", None),
-                reason=reason,
-                content=self._stringify(content or _to_payload(unit), limit=12000),
-                metadata=dict(metadata or {}),
-            ))
+                )
+            )
         return items
 
     def _review_quality(
@@ -548,18 +669,34 @@ Judge whether the context is enough to safely continue this workflow step.
         )
         return ContextQualityReview.model_validate(parsed)
 
-    def _expand_plan(self, plan: ContextRetrievalPlan, review: ContextQualityReview) -> ContextRetrievalPlan:
+    def _expand_plan(
+        self, plan: ContextRetrievalPlan, review: ContextQualityReview
+    ) -> ContextRetrievalPlan:
         needs = list(plan.needs)
-        seen = {(n.scope.value, n.query, n.path, n.symbol, n.route_path, n.schema_name, n.table_name, n.package_name) for n in needs}
+        seen = {
+            (
+                n.scope.value,
+                n.query,
+                n.path,
+                n.symbol,
+                n.route_path,
+                n.schema_name,
+                n.table_name,
+                n.package_name,
+            )
+            for n in needs
+        }
         for i, query in enumerate(review.retry_queries, start=1):
             key = (RetrievalScope.AUTO.value, query, None, None, None, None, None, None)
             if query and key not in seen:
-                needs.append(ContextRetrievalNeed(
-                    scope=RetrievalScope.AUTO,
-                    query=query,
-                    reason="retry query from context quality review",
-                    priority=100 + i,
-                ))
+                needs.append(
+                    ContextRetrievalNeed(
+                        scope=RetrievalScope.AUTO,
+                        query=query,
+                        reason="retry query from context quality review",
+                        priority=100 + i,
+                    )
+                )
         return plan.model_copy(update={"needs": needs})
 
     def _ensure_index(self) -> None:
@@ -569,7 +706,9 @@ Judge whether the context is enough to safely continue this workflow step.
         run_method = getattr(self.index_controller, "run_indexing", None)
         try:
             status = status_method() if callable(status_method) else None
-            has_index = bool(getattr(status, "has_index", False)) or bool(isinstance(status, dict) and status.get("has_index"))
+            has_index = bool(getattr(status, "has_index", False)) or bool(
+                isinstance(status, dict) and status.get("has_index")
+            )
             if not has_index and callable(run_method):
                 run_method()
         except Exception:
@@ -581,7 +720,10 @@ Judge whether the context is enough to safely continue this workflow step.
         try:
             value = self._safe_call("get_project_structure")
             status = self._safe_call("get_index_status")
-            return self._stringify({"status": _to_payload(status), "structure": _to_payload(value)}, limit=12000)
+            return self._stringify(
+                {"status": _to_payload(status), "structure": _to_payload(value)},
+                limit=12000,
+            )
         except Exception:
             return ""
 
@@ -603,19 +745,21 @@ Judge whether the context is enough to safely continue this workflow step.
             "## Retrieved Items",
         ]
         for idx, item in enumerate(items, start=1):
-            parts.extend([
-                "",
-                f"### Item {idx}: {item.type.value} | {item.source_id}",
-                f"layer: {item.layer.value}",
-                f"target_type: {item.target_type.value if item.target_type else ''}",
-                f"path: {item.path or ''}",
-                f"symbol: {item.symbol or ''}",
-                f"route: {(item.route_method or '')} {(item.route_path or '')}".strip(),
-                f"schema: {item.schema_name or ''}",
-                f"table: {item.table_name or ''}",
-                f"reason: {item.reason}",
-                item.content,
-            ])
+            parts.extend(
+                [
+                    "",
+                    f"### Item {idx}: {item.type.value} | {item.source_id}",
+                    f"layer: {item.layer.value}",
+                    f"target_type: {item.target_type.value if item.target_type else ''}",
+                    f"path: {item.path or ''}",
+                    f"symbol: {item.symbol or ''}",
+                    f"route: {(item.route_method or '')} {(item.route_path or '')}".strip(),
+                    f"schema: {item.schema_name or ''}",
+                    f"table: {item.table_name or ''}",
+                    f"reason: {item.reason}",
+                    item.content,
+                ]
+            )
         return "\n".join(parts)
 
     def _package(
@@ -736,7 +880,9 @@ def _enum_or(enum_cls: Any, value: Any, default: Any) -> Any:
         return default
 
 
-def _context_type_from_target(target_type: TargetType | None, kind: str | None) -> ContextItemType:
+def _context_type_from_target(
+    target_type: TargetType | None, kind: str | None
+) -> ContextItemType:
     if target_type is not None:
         mapping = {
             TargetType.ROUTE: ContextItemType.ROUTE,

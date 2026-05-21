@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+from tkinter.constants import RAISED
 from typing import Any, Mapping
 
 
@@ -89,7 +91,21 @@ def run_llm_json(
     return dict(parsed), {"parsed_json": parsed, "raw": str(result)}
 
 
-def build_default_llm_client(*, api_key: str, default_model: str) -> Any:
+def build_default_llm_client(
+    *, api_key: str = "", default_model: str = "", provider: str = "openai"
+) -> Any:
     from LLM.factory import build_llm_client  # type: ignore
 
-    return build_llm_client(api_key=api_key, default_model=default_model)
+    if provider == "openai":
+        if api_key == "":
+            raise ValueError("Missing api_key parameter.")
+        api_key = os.environ.get("LLM_API_KEY")
+        return build_llm_client(
+            api_key=api_key, default_model=default_model, provider_name="openai"
+        )
+
+    elif provider == "lmstudio":
+        return build_llm_client(provider_name="lmstudio")
+
+    else:
+        raise ValueError("Missing default LLM client interface.")
