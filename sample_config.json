@@ -5,7 +5,7 @@
   },
   "snapshot_dir": ".snapshots",
   "default_llm_provider": "openai",
-  "openai_api_key": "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",
+  "openai_api_key": "your_api_here",
 
   "context_agent": {
     "enabled": true,
